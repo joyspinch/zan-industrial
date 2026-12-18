@@ -1,0 +1,7 @@
+{
+  "ecosystem_hardening": {
+    "arc": true,
+    "out": "tests/conformance/ecosystem_hardening.out",
+    "src": "tests/conformance/ecosystem_hardening.zan"
+  }
+}

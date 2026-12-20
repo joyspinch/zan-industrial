@@ -12,7 +12,7 @@ class Program {
         Console.WriteLine("-- 1. CSV --");
         string csvData = "id,name,value\r\n1,sensor_temp,25.4\r\n2,sensor_press,101.3\r\n";
         CsvTable table = Csv.Parse(csvData);
-        Console.WriteLine("CSV header count: " + Convert.ToString(table.header.Count));
+        Console.WriteLine("CSV header count: " + Convert.ToString(table.Header().Count));
         Console.WriteLine("CSV row count: " + Convert.ToString(table.RowCount()));
         List<string> colNames = table.Column("name");
         Console.WriteLine("CSV col[0]: " + colNames[0]);

@@ -16,6 +16,13 @@ public class Trend : Control {
     public int window;
     public bool showGrid;
 
+    private List<int> scratchXs;
+    private List<int> scratchYs;
+    private string[] cachedGridLabels;
+    private int cachedGridMin;
+    private int cachedGridMax;
+    private int cachedGridScale;
+
     // 标题 + 量程（原始计数）/缩放/时间窗（点数，<8 按 8）；
     // hi ≤ lo 时量程自动扩为 lo+1。
     public Trend(string text, int lo, int hi, int sc, int win) {
@@ -86,71 +93,152 @@ public class Trend : Control {
         prefH = app.Scale(200);
     }
 
+    private string[] EnsureGridLabels() {
+        string[] labels = this.cachedGridLabels;
+        if (labels != null && this.cachedGridMin == rawMin && this.cachedGridMax == rawMax && this.cachedGridScale == scale) {
+            return labels;
+        }
+        if (labels == null) {
+            labels = new string[5];
+            this.cachedGridLabels = labels;
+        }
+        int span = rawMax - rawMin;
+        for (int i = 0; i <= 4; i = i + 1) {
+            int v = rawMax - span * i / 4;
+            labels[i] = IoTag.Format(v, scale);
+        }
+        this.cachedGridMin = rawMin;
+        this.cachedGridMax = rawMax;
+        this.cachedGridScale = scale;
+        return labels;
+    }
+
     // 覆写：画网格与纵轴刻度、各笔曲线和底部图例（新点在右、旧点左移）。
     public override void OnPaint(App app) {
         Canvas c = app.canvas;
         Theme t = app.theme;
+        int sNorm = Style.SNormal();
         int fs = Style.FontFallback(app, "small");
+        int fh = Canvas.FontHeight(fs);
         int rad = t.borderRadiusMedium;
-        c.FillRoundRect(bx, by, bw, bh, rad, ColorMath.Darken(Style.Part(app, "hmi", "track", "", "", "", Style.SNormal()).BgOr(0), 20));
-        c.DrawRoundRect(bx, by, bw, bh, rad, Style.Part(app, "hmi", "panel", "", "", "", Style.SNormal()).BorderOr(0), 1);
+        c.FillRoundRect(bx, by, bw, bh, rad, ColorMath.Darken(Style.Part(app, "hmi", "track", "", "", "", sNorm).BgOr(0), 20));
+        c.DrawRoundRect(bx, by, bw, bh, rad, Style.Part(app, "hmi", "panel", "", "", "", sNorm).BorderOr(0), 1);
 
         int pad = app.Scale(8);
         int axisW = app.Scale(44);
+        int labelFg = Style.Part(app, "hmi", "label", "", "", "", sNorm).FgOr(0);
         int capH = 0;
         if (caption != "") {
-            c.DrawText(bx + pad, by + pad, caption, Style.Part(app, "hmi", "label", "", "", "", Style.SNormal()).FgOr(0), fs);
-            capH = Canvas.FontHeight(fs) + app.Scale(4);
+            c.DrawText(bx + pad, by + pad, caption, labelFg, fs);
+            capH = fh + app.Scale(4);
         }
+        int penCount = pens.Count;
         int legendH = 0;
-        if (pens.Count > 0) { legendH = Canvas.FontHeight(fs) + app.Scale(6); }
+        if (penCount > 0) { legendH = fh + app.Scale(6); }
         int px = bx + pad + axisW;
         int py = by + pad + capH;
         int pw = bw - pad * 2 - axisW;
         int ph = bh - pad * 2 - capH - legendH;
-        if (pw < app.Scale(20) || ph < app.Scale(20)) { return; }
+        int minPlot = app.Scale(20);
+        if (pw < minPlot || ph < minPlot) { return; }
 
         if (showGrid) {
+            int gridBg = Style.Part(app, "hmi", "grid", "", "", "", sNorm).BgOr(0);
+            int hintFg = Style.Part(app, "hmi", "hint", "", "", "", sNorm).FgOr(0);
+            string[] gridLabels = this.EnsureGridLabels();
+            int halfFh = fh / 2;
+            int pxEnd = px + pw;
+            int labelX = bx + pad;
             for (int i = 0; i <= 4; i = i + 1) {
                 int gy = py + ph * i / 4;
-                c.DrawLine(px, gy, px + pw, gy, Style.Part(app, "hmi", "grid", "", "", "", Style.SNormal()).BgOr(0), 1);
-                int v = rawMax - (rawMax - rawMin) * i / 4;
-                c.DrawText(bx + pad, gy - Canvas.FontHeight(fs) / 2,
-                           IoTag.Format(v, scale), Style.Part(app, "hmi", "hint", "", "", "", Style.SNormal()).FgOr(0), fs);
+                c.DrawLine(px, gy, pxEnd, gy, gridBg, 1);
+                c.DrawText(labelX, gy - halfFh, gridLabels[i], hintFg, fs);
             }
+            int pyEnd = py + ph;
             for (int j = 1; j < 6; j = j + 1) {
                 int gx = px + pw * j / 6;
-                c.DrawLine(gx, py, gx, py + ph, Style.Part(app, "hmi", "grid", "", "", "", Style.SNormal()).BgOr(0), 1);
+                c.DrawLine(gx, py, gx, pyEnd, gridBg, 1);
             }
         }
 
         c.PushClip(px, py, pw, ph);
-        for (int p = 0; p < pens.Count; p = p + 1) {
-            TrendPen pen = pens[p];
-            int n = pen.Count();
-            if (n < 2) { continue; }
-            List<int> xs = new List<int>();
-            List<int> ys = new List<int>();
-            for (int i = 0; i < n; i = i + 1) {
-                xs.Add(px + pw * i / (window - 1));
-                ys.Add(py + ph - this.PlotY(pen.At(i), ph));
+        if (penCount > 0) {
+            List<int> xs = this.scratchXs;
+            List<int> ys = this.scratchYs;
+            if (xs == null) {
+                xs = new List<int>(window);
+                ys = new List<int>(window);
+                this.scratchXs = xs;
+                this.scratchYs = ys;
             }
-            c.DrawPolyline(xs, ys, pen.Color(), app.Scale(2));
+            int winDen = window - 1;
+            if (winDen < 1) { winDen = 1; }
+            int span = rawMax - rawMin;
+            int rMin = rawMin;
+            int pyBottom = py + ph;
+            int lineW = app.Scale(2);
+            for (int p = 0; p < penCount; p = p + 1) {
+                TrendPen pen = pens[p];
+                int n = pen.filled;
+                if (n < 2) { continue; }
+                xs.Clear();
+                ys.Clear();
+                List<int> smp = pen.samples;
+                int cap = pen.capacity;
+                if (n < cap) {
+                    for (int i = 0; i < n; i = i + 1) {
+                        xs.Add(px + pw * i / winDen);
+                        int yOff = 0;
+                        if (span > 0) {
+                            yOff = (smp[i] - rMin) * ph / span;
+                            if (yOff < 0) { yOff = 0; } else if (yOff > ph) { yOff = ph; }
+                        }
+                        ys.Add(pyBottom - yOff);
+                    }
+                } else {
+                    int hd = pen.head;
+                    int outIdx = 0;
+                    for (int sIdx = hd; sIdx < cap; sIdx = sIdx + 1) {
+                        xs.Add(px + pw * outIdx / winDen);
+                        int yOff = 0;
+                        if (span > 0) {
+                            yOff = (smp[sIdx] - rMin) * ph / span;
+                            if (yOff < 0) { yOff = 0; } else if (yOff > ph) { yOff = ph; }
+                        }
+                        ys.Add(pyBottom - yOff);
+                        outIdx = outIdx + 1;
+                    }
+                    for (int sIdx = 0; sIdx < hd; sIdx = sIdx + 1) {
+                        xs.Add(px + pw * outIdx / winDen);
+                        int yOff = 0;
+                        if (span > 0) {
+                            yOff = (smp[sIdx] - rMin) * ph / span;
+                            if (yOff < 0) { yOff = 0; } else if (yOff > ph) { yOff = ph; }
+                        }
+                        ys.Add(pyBottom - yOff);
+                        outIdx = outIdx + 1;
+                    }
+                }
+                c.DrawPolyline(xs, ys, pen.color, lineW);
+            }
         }
         c.PopClip();
-        c.DrawRect(px, py, pw, ph, Style.Part(app, "hmi", "axis", "", "", "", Style.SNormal()).BgOr(0), 1);
+        c.DrawRect(px, py, pw, ph, Style.Part(app, "hmi", "axis", "", "", "", sNorm).BgOr(0), 1);
 
-        int lx = px;
-        int ly = by + bh - pad - Canvas.FontHeight(fs);
-        for (int p = 0; p < pens.Count; p = p + 1) {
-            TrendPen pen = pens[p];
+        if (penCount > 0) {
+            int lx = px;
+            int ly = by + bh - pad - fh;
             int sw = app.Scale(10);
-            c.FillRect(lx, ly + Canvas.FontHeight(fs) / 2 - 1, sw, 2,
-                       pen.Color());
-            c.DrawText(lx + sw + app.Scale(4), ly, pen.Title(),
-                       Style.Part(app, "hmi", "label", "", "", "", Style.SNormal()).FgOr(0), fs);
-            lx = lx + sw + app.Scale(8)
-                 + Canvas.MeasureText(pen.Title(), fs) + app.Scale(10);
+            int pad4 = app.Scale(4);
+            int pad18 = pad + sw;
+            int barY = ly + fh / 2 - 1;
+            for (int p = 0; p < penCount; p = p + 1) {
+                TrendPen pen = pens[p];
+                string pTitle = pen.title;
+                c.FillRect(lx, barY, sw, 2, pen.color);
+                c.DrawText(lx + sw + pad4, ly, pTitle, labelFg, fs);
+                lx = lx + sw + pad18 + Canvas.MeasureText(pTitle, fs);
+            }
         }
     }
 

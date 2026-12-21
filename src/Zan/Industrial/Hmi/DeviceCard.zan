@@ -71,43 +71,61 @@ public class DeviceCard : Control {
     public override void OnPaint(App app) {
         Canvas c = app.canvas;
         Theme t = app.theme;
+        int sNorm = Style.SNormal();
         int rad = t.borderRadiusMedium;
         int st = State.Get();
         int col = Led.ColorOf(app, st);
         int hv = app.focus.IsHovered(this.WidgetId()) ? 100 : 0;
-        c.FillRoundRect(bx, by, bw, bh, rad,
-                        ColorMath.LerpColor(Style.Part(app, "hmi", "panel", "", "", "", Style.SNormal()).BgOr(0), Style.Part(app, "hmi", "track", "", "", "", Style.SHover()).BgOr(0), hv));
-        c.DrawRoundRect(bx, by, bw, bh, rad, Style.Part(app, "hmi", "panel", "", "", "", Style.SNormal()).BorderOr(0), 1);
+        StyleBox panelStyle = Style.Part(app, "hmi", "panel", "", "", "", sNorm);
+        int trackNormBg = Style.Part(app, "hmi", "track", "", "", "", sNorm).BgOr(0);
+        int cardBg = hv == 0
+            ? panelStyle.BgOr(0)
+            : ColorMath.LerpColor(panelStyle.BgOr(0), Style.Part(app, "hmi", "track", "", "", "", Style.SHover()).BgOr(0), hv);
+        c.FillRoundRect(bx, by, bw, bh, rad, cardBg);
+        c.DrawRoundRect(bx, by, bw, bh, rad, panelStyle.BorderOr(0), 1);
         // 左侧状态色条，远距离一眼看出设备状态。
         c.FillRect(bx, by + rad, app.Scale(4), bh - rad * 2, col);
 
         int pad = app.Scale(10);
         int fsT = Style.FontFallback(app, "medium");
         int fs = Style.FontFallback(app, "small");
-        c.DrawText(bx + pad + app.Scale(4), by + pad, title, Style.Part(app, "hmi", "value", "", "", "", Style.SNormal()).FgOr(0), fsT);
+        int valueFg = Style.Part(app, "hmi", "value", "", "", "", sNorm).FgOr(0);
+        int labelX = bx + pad + app.Scale(4);
+        c.DrawText(labelX, by + pad, title, valueFg, fsT);
         string sTxt = DeviceCard.TextOf(st);
         int chipW = Canvas.MeasureText(sTxt, fs) + app.Scale(16);
         int chipH = Canvas.FontHeight(fs) + app.Scale(6);
         int chipX = bx + bw - pad - chipW;
-        c.FillRoundRect(chipX, by + pad, chipW, chipH, chipH / 2,
-                        ColorMath.LerpColor(Style.Part(app, "hmi", "track", "", "", "", Style.SNormal()).BgOr(0), col, 35));
+        c.FillRoundRect(chipX, by + pad, chipW, chipH, chipH / 2, ColorMath.LerpColor(trackNormBg, col, 35));
         c.DrawTextCentered(chipX, by + pad, chipW, chipH, sTxt, col, fs);
 
+        int rowCount = rows.Count;
+        if (rowCount == 0) { return; }
+        int labelFg = Style.Part(app, "hmi", "label", "", "", "", sNorm).FgOr(0);
+        int errBg = 0;
+        bool hasErrBg = false;
         int y = by + pad + chipH + app.Scale(8);
-        for (int i = 0; i < rows.Count; i = i + 1) {
-            if (y + app.Scale(18) > by + bh) { break; }
+        int rowFit = app.Scale(18);
+        int rowStep = app.Scale(20);
+        int bottomY = by + bh;
+        int rightX = bx + bw - pad;
+        for (int i = 0; i < rowCount; i = i + 1) {
+            if (y + rowFit > bottomY) { break; }
             DeviceCardRow r = rows[i];
             IoTag tg = r.tag;
-            c.DrawText(bx + pad + app.Scale(4), y, r.name,
-                       Style.Part(app, "hmi", "label", "", "", "", Style.SNormal()).FgOr(0), fs);
-            string val = tg != null ? tg.TextWithUnit() : "----";
-            if (tg != null && !tg.IsGood()) { val = "----"; }
+            c.DrawText(labelX, y, r.name, labelFg, fs);
+            string val = (tg != null && tg.IsGood()) ? tg.TextWithUnit() : "----";
             int vw = Canvas.MeasureText(val, fs);
-            int vc = Style.Part(app, "hmi", "value", "", "", "", Style.SNormal()).FgOr(0);
-            if (tg != null && tg.Alarm() != 0) { vc = Style.Part(app, "hmi", "status", "", "error", "", Style.SNormal()).BgOr(0); }
-            c.DrawText(bx + bw - pad - vw, y, val, vc, fs);
-            y = y + app.Scale(20);
+            int vc = valueFg;
+            if (tg != null && tg.Alarm() != 0) {
+                if (!hasErrBg) {
+                    errBg = Style.Part(app, "hmi", "status", "", "error", "", sNorm).BgOr(0);
+                    hasErrBg = true;
+                }
+                vc = errBg;
+            }
+            c.DrawText(rightX - vw, y, val, vc, fs);
+            y = y + rowStep;
         }
-
     }
 }

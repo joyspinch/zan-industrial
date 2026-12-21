@@ -26,7 +26,7 @@ public class TrendPen {
         color = col;
         capacity = cap;
         if (capacity < 8) { capacity = 8; }
-        samples = new List<int>();
+        samples = new List<int>(capacity);
         head = 0;
         filled = 0;
     }

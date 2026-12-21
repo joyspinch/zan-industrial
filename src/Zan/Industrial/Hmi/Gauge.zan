@@ -9,6 +9,8 @@ namespace Zan.Industrial.Hmi;
 // 弧段按位号的报警限自动着色：低报段蓝、正常段绿、高报段红，
 // 因此不必额外配置颜色区间。
 public class Gauge : Control {
+    private static int[] sinQTbl = new int[]{ 0, 174, 342, 500, 643, 766, 866, 940, 985, 1000 };
+
     public override string Kind() { return "Gauge"; }
     public override Control CreateCloneShell() { return new Gauge(); }
     // 标题（底部居中，"" 不显示）。
@@ -31,6 +33,12 @@ public class Gauge : Control {
     public int startDeg;
     // 刻度弧的扫过角度（度，顺时针）。
     public int sweepDeg;
+
+    private bool hasReadoutCache;
+    private int cachedReadoutVal;
+    private int cachedReadoutScale;
+    private string cachedReadoutUnit;
+    private string cachedReadoutTxt;
 
     // 初始化：标题 + 数据源（位号或独立信号）+ 量程/单位。
     public void InitGauge(string text, IoTag t, Binding<int> v, int sc, string u,
@@ -71,8 +79,6 @@ public class Gauge : Control {
     public Gauge() {
         InitGauge("", null, 0, 1, "", 0, 100);
     }
-
-    // 底层信号（指针角度跟随它的值）。
 
     // 换绑位号（同步量程、缩放与单位）。
     public void Bind(IoTag t) {
@@ -126,63 +132,92 @@ public class Gauge : Control {
         return startDeg + p;
     }
 
+    private string ReadoutText(int v) {
+        int sc = scale;
+        string u = unit;
+        if (this.hasReadoutCache && this.cachedReadoutVal == v && this.cachedReadoutScale == sc && this.cachedReadoutUnit == u) {
+            return this.cachedReadoutTxt;
+        }
+        string txt = (u != null && u != "") ? IoTag.FormatWithUnit(v, sc, u) : IoTag.Format(v, sc);
+        this.cachedReadoutVal = v;
+        this.cachedReadoutScale = sc;
+        this.cachedReadoutUnit = u;
+        this.cachedReadoutTxt = txt;
+        this.hasReadoutCache = true;
+        return txt;
+    }
+
     // 覆写：画刻度弧（按报警限分色）、主刻度、指针、读数与标题。
     public override void OnPaint(App app) {
         Canvas c = app.canvas;
-        Theme t = app.theme;
+        int sNorm = Style.SNormal();
         int d = bw;
         if (bh < d) { d = bh; }
         int cx = bx + bw / 2;
         int cy = by + d / 2 + app.Scale(2);
         int rOut = d / 2 - app.Scale(4);
         int rIn = rOut - app.Scale(10);
-        if (rIn < app.Scale(6)) { rIn = app.Scale(6); }
+        int minRIn = app.Scale(6);
+        if (rIn < minRIn) { rIn = minRIn; }
 
-        c.FillSector(cx, cy, rIn, rOut, startDeg, startDeg + sweepDeg,
-                     ColorMath.Darken(Style.Part(app, "hmi", "track", "", "", "", Style.SNormal()).BgOr(0), 15));
-        if (loLimit != hiLimit) {
-            int aLo = this.AngleOf(loLimit);
-            int aHi = this.AngleOf(hiLimit);
-            c.FillSector(cx, cy, rIn, rOut, startDeg, aLo, Style.Part(app, "hmi", "status", "", "", "", Style.SNormal()).BgOr(0));
-            c.FillSector(cx, cy, rIn, rOut, aLo, aHi, Style.Part(app, "hmi", "status", "", "ok", "", Style.SNormal()).BgOr(0));
-            c.FillSector(cx, cy, rIn, rOut, aHi, startDeg + sweepDeg, Style.Part(app, "hmi", "status", "", "error", "", Style.SNormal()).BgOr(0));
-        } else {
-            c.FillSector(cx, cy, rIn, rOut, startDeg, startDeg + sweepDeg,
-                         Style.Part(app, "hmi", "status", "", "ok", "", Style.SNormal()).BgOr(0));
+        int trackBg = Style.Part(app, "hmi", "track", "", "", "", sNorm).BgOr(0);
+        int statusOkBg = Style.Part(app, "hmi", "status", "", "ok", "", sNorm).BgOr(0);
+        int statusWarnBg = 0;
+        int statusErrBg = 0;
+        bool hasLimits = (loLimit != hiLimit);
+        if (hasLimits) {
+            statusWarnBg = Style.Part(app, "hmi", "status", "", "", "", sNorm).BgOr(0);
+            statusErrBg = Style.Part(app, "hmi", "status", "", "error", "", sNorm).BgOr(0);
         }
 
-        // 主刻度：11 条，覆盖整个量程。
+        c.FillSector(cx, cy, rIn, rOut, startDeg, startDeg + sweepDeg, ColorMath.Darken(trackBg, 15));
+        if (hasLimits) {
+            int aLo = this.AngleOf(loLimit);
+            int aHi = this.AngleOf(hiLimit);
+            c.FillSector(cx, cy, rIn, rOut, startDeg, aLo, statusWarnBg);
+            c.FillSector(cx, cy, rIn, rOut, aLo, aHi, statusOkBg);
+            c.FillSector(cx, cy, rIn, rOut, aHi, startDeg + sweepDeg, statusErrBg);
+        } else {
+            c.FillSector(cx, cy, rIn, rOut, startDeg, startDeg + sweepDeg, statusOkBg);
+        }
+
+        int hintFg = Style.Part(app, "hmi", "hint", "", "", "", sNorm).FgOr(0);
+        int tickInner = rIn - app.Scale(4);
         for (int i = 0; i <= 10; i = i + 1) {
             int a = startDeg + sweepDeg * i / 10;
-            c.DrawArc(cx, cy, rIn - app.Scale(4), rIn, a, a + 1,
-                      Style.Part(app, "hmi", "hint", "", "", "", Style.SNormal()).FgOr(0), 1);
+            c.DrawArc(cx, cy, tickInner, rIn, a, a + 1, hintFg, 1);
         }
 
         int v = Value.Get();
         int ang = this.AngleOf(v);
-        int nr = rIn - app.Scale(6);
+        int nr = rIn - minRIn;
         int nx = cx + Gauge.CosDeg(ang) * nr / 1000;
         int ny = cy + Gauge.SinDeg(ang) * nr / 1000;
-        int needle = Style.Part(app, "hmi", "value", "", "", "", Style.SNormal()).FgOr(0);
+        int valueFg = Style.Part(app, "hmi", "value", "", "", "", sNorm).FgOr(0);
+        int needle = valueFg;
         if (tag != null) {
             int al = tag.Alarm();
-            if (al == 1) { needle = Style.Part(app, "hmi", "status", "", "", "", Style.SNormal()).BgOr(0); }
-            if (al == 2) { needle = Style.Part(app, "hmi", "status", "", "error", "", Style.SNormal()).BgOr(0); }
-            if (!tag.IsGood()) { needle = Style.Part(app, "hmi", "status", "", "off", "", Style.SNormal()).FgOr(0); }
+            if (al == 1) {
+                needle = hasLimits ? statusWarnBg : Style.Part(app, "hmi", "status", "", "", "", sNorm).BgOr(0);
+            }
+            if (al == 2) {
+                needle = hasLimits ? statusErrBg : Style.Part(app, "hmi", "status", "", "error", "", sNorm).BgOr(0);
+            }
+            if (!tag.IsGood()) {
+                needle = Style.Part(app, "hmi", "status", "", "off", "", sNorm).FgOr(0);
+            }
         }
         c.DrawLine(cx, cy, nx, ny, needle, app.Scale(2));
         c.FillCircle(cx, cy, app.Scale(4), needle);
 
         int fs = Style.FontFallback(app, "large");
-        string txt = IoTag.Format(v, scale);
-        if (unit != "") { txt = txt + " " + unit; }
-        c.DrawTextCentered(bx, cy + rIn / 2, bw, Canvas.FontHeight(fs),
-                           txt, Style.Part(app, "hmi", "value", "", "", "", Style.SNormal()).FgOr(0), fs);
+        string txt = this.ReadoutText(v);
+        c.DrawTextCentered(bx, cy + rIn / 2, bw, Canvas.FontHeight(fs), txt, valueFg, fs);
         if (caption != "") {
             int fc = Style.FontFallback(app, "small");
-            c.DrawTextCentered(bx, by + bh - Canvas.FontHeight(fc), bw,
-                               Canvas.FontHeight(fc), caption,
-                               Style.Part(app, "hmi", "label", "", "", "", Style.SNormal()).FgOr(0), fc);
+            int fcH = Canvas.FontHeight(fc);
+            c.DrawTextCentered(bx, by + bh - fcH, bw, fcH, caption,
+                               Style.Part(app, "hmi", "label", "", "", "", sNorm).FgOr(0), fc);
         }
     }
 
@@ -201,8 +236,7 @@ public class Gauge : Control {
 
     // 0..90 度的 sin*1000，10 度一档线性插值（画表盘足够）。
     public static int SinQ(int deg) {
-        List<int> tbl = new List<int>{ 0, 174, 342, 500, 643, 766, 866, 940,
-                                       985, 1000 };
+        int[] tbl = Gauge.sinQTbl;
         int i = deg / 10;
         if (i >= 9) { return 1000; }
         int f = deg - i * 10;

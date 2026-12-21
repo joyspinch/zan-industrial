@@ -1,4 +1,5 @@
 using System;
+using System.Interop;
 using Zan.Gui;
 
 namespace Zan.Industrial.Hmi;
@@ -24,6 +25,19 @@ public class IoTag {
     // 最近一次写入是否被认为有效（通信中断时置 false，
     // 显示端据此画出坏值样式）。
     public bool good;
+
+    private bool hasTextCache;
+    private int cachedRaw;
+    private int cachedScale;
+    private string cachedText;
+    private bool hasUnitTextCache;
+    private int cachedUnitRaw;
+    private int cachedUnitScale;
+    private string cachedUnitStr;
+    private string cachedTextWithUnit;
+
+    private static int fmtLock;
+    private static byte[] fmtScratch;
 
     // 构建位号：缩放 <1 按 1；量程默认 0..100 单位、不判限。
     public IoTag(string name, string engUnit, int scaleCounts) {
@@ -102,18 +116,87 @@ public class IoTag {
 
     // 带小数点的工程值文本（不含单位）。
     public string Text() {
-        return IoTag.Format(Value.Get(), scale);
+        int v = Value.Get();
+        int sc = scale;
+        if (this.hasTextCache && this.cachedRaw == v && this.cachedScale == sc) {
+            return this.cachedText;
+        }
+        string t = IoTag.Format(v, sc);
+        this.cachedRaw = v;
+        this.cachedScale = sc;
+        this.cachedText = t;
+        this.hasTextCache = true;
+        return t;
     }
 
     // 带小数点的工程值文本（含单位；无单位时退化为 <c>Text</c>）。
     public string TextWithUnit() {
-        if (unit == "") { return this.Text(); }
-        return this.Text() + " " + unit;
+        string u = unit;
+        if (u == null || u == "") { return this.Text(); }
+        int v = Value.Get();
+        int sc = scale;
+        if (this.hasUnitTextCache && this.cachedUnitRaw == v && this.cachedUnitScale == sc && this.cachedUnitStr == u) {
+            return this.cachedTextWithUnit;
+        }
+        string t = IoTag.FormatWithUnit(v, sc, u);
+        this.cachedUnitRaw = v;
+        this.cachedUnitScale = sc;
+        this.cachedUnitStr = u;
+        this.cachedTextWithUnit = t;
+        this.hasUnitTextCache = true;
+        return t;
+    }
+
+    internal static string FormatWithUnit(int v, int scale, string u) {
+        if (u == null || u == "") { return IoTag.Format(v, scale); }
+        bool asciiUnit = u.Length <= 16;
+        if (asciiUnit) {
+            for (int i = 0; i < u.Length; i = i + 1) {
+                if (((int)u[i] & ~127) != 0) { asciiUnit = false; break; }
+            }
+        }
+        if (!asciiUnit || v == -2147483648) {
+            return IoTag.Format(v, scale) + " " + u;
+        }
+        if (Atomic.CompareExchangeBool(ref IoTag.fmtLock, 0, 1, MemoryOrder.Acquire, MemoryOrder.Relaxed)) {
+            try {
+                byte[] buf = IoTag.fmtScratch;
+                if (buf == null) {
+                    buf = new byte[64];
+                    IoTag.fmtScratch = buf;
+                }
+                int pos = 64;
+                for (int i = u.Length - 1; i >= 0; i = i - 1) {
+                    pos = pos - 1;
+                    buf[pos] = (byte)(u[i] & 127);
+                }
+                pos = pos - 1;
+                buf[pos] = (byte)32;
+                pos = IoTag.WriteScaledDigitsBackwards(buf, pos, v, scale);
+                return NativeMemory.GetString((nint)buf, pos, 64 - pos);
+            } finally {
+                Atomic.Store(ref IoTag.fmtLock, 0, MemoryOrder.Release);
+            }
+        }
+        return IoTag.Format(v, scale) + " " + u;
     }
 
     // 定点整数按 `scale` 格式化：scale=10 时 1234 -> "123.4"。
     public static string Format(int v, int scale) {
         if (scale <= 1) { return Convert.ToString(v); }
+        if (v != -2147483648 && Atomic.CompareExchangeBool(ref IoTag.fmtLock, 0, 1, MemoryOrder.Acquire, MemoryOrder.Relaxed)) {
+            try {
+                byte[] buf = IoTag.fmtScratch;
+                if (buf == null) {
+                    buf = new byte[64];
+                    IoTag.fmtScratch = buf;
+                }
+                int pos = IoTag.WriteScaledDigitsBackwards(buf, 48, v, scale);
+                return NativeMemory.GetString((nint)buf, pos, 48 - pos);
+            } finally {
+                Atomic.Store(ref IoTag.fmtLock, 0, MemoryOrder.Release);
+            }
+        }
         bool neg = v < 0;
         if (neg) { v = 0 - v; }
         int whole = v / scale;
@@ -124,6 +207,72 @@ public class IoTag {
         string s = Convert.ToString(whole) + "." + fs;
         if (neg) { s = "-" + s; }
         return s;
+    }
+
+    private static int WriteScaledDigitsBackwards(byte[] buf, int pos, int v, int scale) {
+        bool neg = v < 0;
+        if (neg) { v = 0 - v; }
+        if (scale <= 1) {
+            if (v == 0) {
+                pos = pos - 1;
+                buf[pos] = (byte)48;
+            } else {
+                int x = v;
+                while (x > 0) {
+                    int q = x / 10;
+                    pos = pos - 1;
+                    buf[pos] = (byte)(48 + (x - q * 10));
+                    x = q;
+                }
+            }
+            if (neg) {
+                pos = pos - 1;
+                buf[pos] = (byte)45;
+            }
+            return pos;
+        }
+        int whole = v / scale;
+        int frac = v - whole * scale;
+        int digits = IoTag.Digits(scale);
+        int written = 0;
+        if (frac == 0) {
+            pos = pos - 1;
+            buf[pos] = (byte)48;
+            written = 1;
+        } else {
+            int f = frac;
+            while (f > 0) {
+                int q = f / 10;
+                pos = pos - 1;
+                buf[pos] = (byte)(48 + (f - q * 10));
+                written = written + 1;
+                f = q;
+            }
+        }
+        while (written < digits) {
+            pos = pos - 1;
+            buf[pos] = (byte)48;
+            written = written + 1;
+        }
+        pos = pos - 1;
+        buf[pos] = (byte)46;
+        if (whole == 0) {
+            pos = pos - 1;
+            buf[pos] = (byte)48;
+        } else {
+            int w = whole;
+            while (w > 0) {
+                int q = w / 10;
+                pos = pos - 1;
+                buf[pos] = (byte)(48 + (w - q * 10));
+                w = q;
+            }
+        }
+        if (neg) {
+            pos = pos - 1;
+            buf[pos] = (byte)45;
+        }
+        return pos;
     }
 
     // scale 对应的小数位数（10 -> 1，100 -> 2）。

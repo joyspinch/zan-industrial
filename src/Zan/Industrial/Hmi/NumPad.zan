@@ -156,7 +156,7 @@ public class NumPad : Control {
         }
         if (label == "+/-") {
             if (!allowSign) { return; }
-            if (s.Length > 0 && s.Substring(0, 1) == "-") {
+            if (s.Length > 0 && (s[0] & 255) == 45) {
                 Text.Set(s.Substring(1, s.Length - 1));
             } else {
                 Text.Set("-" + s);
@@ -183,7 +183,7 @@ public class NumPad : Control {
         if (scale < 1) { scale = 1; }
         bool neg = false;
         string body = s;
-        if (body.Length > 0 && body.Substring(0, 1) == "-") {
+        if (body.Length > 0 && (body[0] & 255) == 45) {
             neg = true;
             body = body.Substring(1, body.Length - 1);
         }
@@ -202,5 +202,20 @@ public class NumPad : Control {
         if (digits > 0 && frac != "") { v = v + Convert.ToInt32(frac); }
         if (neg) { v = 0 - v; }
         return v;
+    }
+}
+
+internal class NumPadKey : Button {
+    // 按父类种类上报：序列化与自动化以 "Button" 识别本控件。
+    public override string Kind() { return "Button"; }
+    private weak NumPad owner;
+
+    internal NumPadKey(NumPad pad, string label) : base(label) { owner = pad; }
+
+    public override void OnClick(RoutedEventArgs e) {
+        if (this.IsDisabled()) { return; }
+        base.OnClick(e);
+        NumPad pad = owner;
+        if (pad != null && this.Parent() == pad) { pad.Press(this.Label()); }
     }
 }

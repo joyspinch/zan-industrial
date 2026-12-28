@@ -4,14 +4,20 @@ using Zan.Gui;
 
 namespace Zan.Industrial.Hmi;
 
-// 多笔实时工业趋势图（基于环形缓冲 TrendPen，支持固定/自动量程与图例）。
+// 多笔实时工业趋势图（基于环形缓冲 TrendPen，支持告警上下限基准线、十字游标实时读数与图例）。
 public class Trend : CustomWidget {
     public string Title = "";
     public List<TrendPen> Pens = new List<TrendPen>();
     public int PreferredHeight = 200;
+    public bool ShowGrid = true;
+    public bool ShowLimits = true;
+
+    private bool hasHover = false;
+    private int hoverX = 0;
 
     public Trend(string title = "") {
         this.Title = title != null ? title : "";
+        this.WantsHover = true;
     }
 
     public TrendPen AddPen(string name, IoTag tag, int color, int capacity = 120) {
@@ -30,14 +36,19 @@ public class Trend : CustomWidget {
         return this.PreferredHeight * scale / 100;
     }
 
+    public override void OnMouseMove(int localX, int localY, int widthPx, int heightPx, bool dragging, int modifiers) {
+        this.hasHover = true;
+        this.hoverX = localX;
+    }
+
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
         if (w <= 32 || h <= 32) { return; }
         ctx.FillRoundRect(x, y, w, h, 8, theme.Surface);
         ctx.BorderRoundRect(x, y, w, h, 8, theme.SurfaceBorder);
 
-        int px = x + 14;
+        int px = x + 44;
         int py = y + 28;
-        int pw = w - 28;
+        int pw = w - 58;
         int ph = h - 42;
         if (pw < 16 || ph < 16) { return; }
 
@@ -45,11 +56,27 @@ public class Trend : CustomWidget {
             ctx.DrawText(x + 14, y + 6, w / 2, 18, this.Title, theme.Text, 12, true, false);
         }
 
-        // 网格背景
+        // 网格背景与主笔量程刻度
         ctx.FillRect(px, py, pw, ph, theme.InputBg);
-        for (int g = 1; g < 4; g = g + 1) {
-            int gy = py + ph * g / 4;
-            ctx.DrawLine(px, gy, px + pw, gy, 1, theme.SurfaceBorder);
+        if (this.ShowGrid) {
+            for (int g = 1; g < 4; g = g + 1) {
+                int gy = py + ph * g / 4;
+                ctx.DrawLine(px, gy, px + pw, gy, 1, theme.SurfaceBorder);
+            }
+        }
+        if (this.Pens.Count > 0) {
+            IoTag p0 = this.Pens[0].Point();
+            ctx.DrawText(x + 4, py - 4, 36, 14, IoTag.Format(p0.Max(), p0.Scale()), theme.Muted, 9, false, false);
+            ctx.DrawText(x + 4, py + ph - 10, 36, 14, IoTag.Format(p0.Min(), p0.Scale()), theme.Muted, 9, false, false);
+            if (this.ShowLimits && p0.loLimit != p0.hiLimit) {
+                int span = p0.Max() - p0.Min();
+                if (span > 0) {
+                    int yHi = py + ph - (p0.hiLimit - p0.Min()) * ph / span;
+                    int yLo = py + ph - (p0.loLimit - p0.Min()) * ph / span;
+                    if (yHi >= py && yHi <= py + ph) { ctx.DrawLine(px, yHi, px + pw, yHi, 1, theme.Danger); }
+                    if (yLo >= py && yLo <= py + ph) { ctx.DrawLine(px, yLo, px + pw, yLo, 1, theme.Warning); }
+                }
+            }
         }
 
         // 绘制每支笔曲线
@@ -80,6 +107,19 @@ public class Trend : CustomWidget {
                 ctx.DrawText(lx + 14, y + 6, 68, 18, pen.Title(), theme.Muted, 10, false, false);
             }
         }
+
+        // 悬停十字游标与实时读数
+        if (this.hasHover && x + this.hoverX >= px && x + this.hoverX <= px + pw && this.Pens.Count > 0) {
+            int cx = x + this.hoverX;
+            ctx.DrawLine(cx, py, cx, py + ph, 1, theme.Accent);
+            TrendPen pen0 = this.Pens[0];
+            int idx = (this.hoverX - (px - x)) * (pen0.capacity - 1) / pw;
+            if (idx >= 0 && idx < pen0.Count()) {
+                string readout = pen0.Title() + ": " + IoTag.Format(pen0.At(idx), pen0.Point().Scale());
+                ctx.DrawText(px + 6, py + 4, 150, 16, readout, theme.Accent, 10, true, false);
+            }
+        }
+
         ctx.BorderRoundRect(px, py, pw, ph, 2, theme.SurfaceBorder);
     }
 }

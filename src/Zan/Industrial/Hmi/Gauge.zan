@@ -3,11 +3,13 @@ using Zan.Gui;
 
 namespace Zan.Industrial.Hmi;
 
-// 工业圆形表盘（Zan.Gui v2 CustomWidget）：240° 表弧、正常/告警分区、指针与中心读数。
+// 工业圆形表盘（Zan.Gui v2 CustomWidget）：240° 表弧、低报/高报彩色告警分区弧、刻度线、指针与中心读数。
 public class Gauge : CustomWidget {
     public string Title = "";
     public IoTag Tag;
     public int PreferredHeight = 160;
+    public double StartDeg = 150.0;
+    public double SweepDeg = 240.0;
 
     public Gauge(string title, IoTag tag) {
         this.Title = title != null ? title : "";
@@ -16,6 +18,15 @@ public class Gauge : CustomWidget {
 
     public override int MeasureHeight(int maxWidthPx, int scale) {
         return this.PreferredHeight * scale / 100;
+    }
+
+    public double AngleOf(int rawVal) {
+        int span = this.Tag.Max() - this.Tag.Min();
+        if (span <= 0) { return this.StartDeg; }
+        double norm = (double)(rawVal - this.Tag.Min()) / (double)span;
+        if (norm < 0.0) { norm = 0.0; }
+        if (norm > 1.0) { norm = 1.0; }
+        return this.StartDeg + this.SweepDeg * norm;
     }
 
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
@@ -29,24 +40,49 @@ public class Gauge : CustomWidget {
         if (r < 16) { r = 16; }
 
         // 背景弧（150° 到 390°）
-        ctx.DrawArc(cx, cy, r, 150.0, 240.0, 8, theme.TrackBg);
+        ctx.DrawArc(cx, cy, r, this.StartDeg, this.SweepDeg, 8, theme.TrackBg);
+
+        // 低报 / 高报区间提示弧（外圈细弧）
+        if (this.Tag.loLimit != this.Tag.hiLimit) {
+            double loAng = this.AngleOf(this.Tag.loLimit);
+            double hiAng = this.AngleOf(this.Tag.hiLimit);
+            if (loAng > this.StartDeg + 1.0) {
+                ctx.DrawArc(cx, cy, r + 6, this.StartDeg, loAng - this.StartDeg, 3, theme.Warning);
+            }
+            if (hiAng < this.StartDeg + this.SweepDeg - 1.0) {
+                ctx.DrawArc(cx, cy, r + 6, hiAng, (this.StartDeg + this.SweepDeg) - hiAng, 3, theme.Danger);
+            }
+        }
+
+        // 主刻度线（6 等分）
+        for (int ti = 0; ti <= 6; ti = ti + 1) {
+            double ta = (this.StartDeg + this.SweepDeg * (double)ti / 6.0) * 0.017453292519943295;
+            int x0 = cx + (int)(Math.Cos(ta) * (double)(r - 11));
+            int y0 = cy + (int)(Math.Sin(ta) * (double)(r - 11));
+            int x1 = cx + (int)(Math.Cos(ta) * (double)(r - 5));
+            int y1 = cy + (int)(Math.Sin(ta) * (double)(r - 5));
+            ctx.DrawLine(x0, y0, x1, y1, 1, theme.Muted);
+        }
+
         int pct = this.Tag.Percent();
-        double sweep = 240.0 * (double)pct / 100.0;
+        double sweep = this.SweepDeg * (double)pct / 100.0;
         int valCol = !this.Tag.IsGood() ? theme.Muted : (this.Tag.Alarm() == 2 ? theme.Danger : (this.Tag.Alarm() == 1 ? theme.Warning : theme.Accent));
         if (sweep > 0.5) {
-            ctx.DrawArc(cx, cy, r, 150.0, sweep, 8, valCol);
+            ctx.DrawArc(cx, cy, r, this.StartDeg, sweep, 8, valCol);
         }
 
         // 指针
-        double angRad = (150.0 + sweep) * 0.017453292519943295;
+        double angRad = (this.StartDeg + sweep) * 0.017453292519943295;
         int nx = cx + (int)(Math.Cos(angRad) * (double)(r - 8));
         int ny = cy + (int)(Math.Sin(angRad) * (double)(r - 8));
         ctx.DrawLine(cx, cy, nx, ny, 3, theme.Text);
         ctx.FillCircle(cx, cy, 5, valCol);
 
-        // 读数与标题
+        // 读数、量程下限/上限与标题
         string valStr = this.Tag.IsGood() ? this.Tag.TextWithUnit() : "BAD";
         ctx.DrawText(x + 8, cy + 12, w - 16, 20, valStr, valCol, 13, true, true);
+        ctx.DrawText(x + 8, y + h - 18, 48, 14, IoTag.Format(this.Tag.Min(), this.Tag.Scale()), theme.Muted, 9, false, false);
+        ctx.DrawText(x + w - 56, y + h - 18, 48, 14, IoTag.Format(this.Tag.Max(), this.Tag.Scale()), theme.Muted, 9, false, true);
         if (this.Title != "") {
             ctx.DrawText(x + 8, y + 6, w - 16, 18, this.Title, theme.Muted, 11, false, true);
         }

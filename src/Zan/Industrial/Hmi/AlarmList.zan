@@ -3,11 +3,13 @@ using Zan.Gui;
 
 namespace Zan.Industrial.Hmi;
 
-// 可滚动工业报警记录表（显示时间、级别、位号、描述与确认状态，点击单行确认）。
+// 可滚动工业报警记录表（显示时间、级别、位号、描述与确认状态，支持仅看未确认过滤、全部确认与点击单行确认）。
 public class AlarmList : CustomWidget {
     public AlarmBuffer Buffer;
     public int RowHeight = 28;
     public int ScrollY = 0;
+    public int SelectedIndex = -1;
+    public bool UnackedOnly = false;
     public int PreferredHeight = 220;
 
     public AlarmList(AlarmBuffer buf) {
@@ -28,12 +30,33 @@ public class AlarmList : CustomWidget {
     }
 
     public override void OnMouseDown(int localX, int localY, int widthPx, int heightPx, int button, int modifiers) {
-        if (button != 0 || localY < 28) { return; }
+        if (button != 0) { return; }
+        // 表头右侧：全部确认 / 仅看未确认
+        if (localY < 28) {
+            if (localX >= widthPx - 72) {
+                this.Buffer.AckAll();
+                return;
+            }
+            if (localX >= widthPx - 154) {
+                this.UnackedOnly = !this.UnackedOnly;
+                this.ScrollY = 0;
+                return;
+            }
+            return;
+        }
         int idx = (localY - 28 + this.ScrollY) / this.RowHeight;
         int cnt = this.Buffer.Count();
-        int rev = cnt - 1 - idx;
-        if (rev >= 0 && rev < cnt) {
-            this.Buffer.At(rev).Ack();
+        int shown = 0;
+        for (int i = 0; i < cnt; i = i + 1) {
+            int rev = cnt - 1 - i;
+            AlarmItem a = this.Buffer.At(rev);
+            if (this.UnackedOnly && a.IsAcked()) { continue; }
+            if (shown == idx) {
+                this.SelectedIndex = rev;
+                a.Ack();
+                return;
+            }
+            shown = shown + 1;
         }
     }
 
@@ -47,15 +70,23 @@ public class AlarmList : CustomWidget {
         ctx.DrawText(x + 10, y + 6, 80, 18, "时间", theme.Muted, 11, true, false);
         ctx.DrawText(x + 92, y + 6, 60, 18, "级别", theme.Muted, 11, true, false);
         ctx.DrawText(x + 156, y + 6, 90, 18, "位号", theme.Muted, 11, true, false);
-        ctx.DrawText(x + 250, y + 6, w - 260, 18, "描述", theme.Muted, 11, true, false);
+        ctx.DrawText(x + 250, y + 6, w - 410, 18, "描述", theme.Muted, 11, true, false);
+        if (w > 340) {
+            ctx.DrawText(x + w - 154, y + 6, 78, 18, this.UnackedOnly ? "[仅未确认]" : "[全部报警]", theme.Accent, 10, false, true);
+            ctx.DrawText(x + w - 72, y + 6, 66, 18, "全部确认", theme.Warning, 10, true, true);
+        }
         ctx.DrawLine(x, y + hdrH, x + w, y + hdrH, 1, theme.SurfaceBorder);
 
         int cnt = this.Buffer.Count();
         ctx.SetClip(x + 1, y + hdrH, w - 2, h - hdrH - 1);
+        int shown = 0;
         for (int i = 0; i < cnt; i = i + 1) {
-            int ry = y + hdrH + i * this.RowHeight - this.ScrollY;
+            int rev = cnt - 1 - i;
+            AlarmItem a = this.Buffer.At(rev);
+            if (this.UnackedOnly && a.IsAcked()) { continue; }
+            int ry = y + hdrH + shown * this.RowHeight - this.ScrollY;
+            shown = shown + 1;
             if (ry + this.RowHeight < y + hdrH || ry > y + h) { continue; }
-            AlarmItem a = this.Buffer.At(cnt - 1 - i);
             int lvCol = AlarmItem.ColorOf(theme, a.Priority());
             if (!a.IsAcked()) {
                 ctx.FillRect(x + 1, ry, w - 2, this.RowHeight, theme.RowSelected);

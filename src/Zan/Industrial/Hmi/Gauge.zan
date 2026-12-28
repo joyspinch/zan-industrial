@@ -3,7 +3,7 @@ using Zan.Gui;
 
 namespace Zan.Industrial.Hmi;
 
-// 工业圆形表盘（Zan.Gui v2 CustomWidget）：240° 表弧、低报/高报彩色告警分区弧、刻度线、指针与中心读数。
+// 工业圆形表盘（Zan.Gui CustomWidget）：240° 表弧、低报/高报彩色告警分区弧、刻度线、指针与中心读数。
 public class Gauge : CustomWidget {
     public string Title = "";
     public IoTag Tag;

@@ -1,7 +1,7 @@
 name = "Zan.Industrial"
 namespace_root = "Zan.Industrial"
 version = "2.0.0"
-description = "Industrial HMI & SCADA components on Zan.Gui v2 CustomWidget (Gauges, Bargraphs, Digital, LEDs, Trends, Alarms, Equipment Panels, NumPad)"
+description = "Industrial HMI & SCADA components on Zan.Gui CustomWidget (Gauges, Bargraphs, Digital, LEDs, Trends, Alarms, Equipment Panels, NumPad)"
 author = "Zan Authors"
 license = "LicenseRef-Zan-MIT-Custom"
 capabilities = ["Clipboard", "File", "Native"]

@@ -4,7 +4,7 @@ using Zan.Gui;
 using Zan.Gui.Core;
 using Zan.Industrial.Hmi;
 
-namespace IndustrialV2Test;
+namespace IndustrialTest;
 
 public static class Program {
     public static int Main() {
@@ -67,7 +67,7 @@ public static class Program {
             return 1;
         }
 
-        Console.WriteLine("PASS industrial_v2 (widgets=10, unacked=" + alarms.UnackedCount().ToString()
+        Console.WriteLine("PASS industrial (widgets=10, unacked=" + alarms.UnackedCount().ToString()
             + ", drawCmds=" + ctx.CommandCount.ToString() + ")");
         return 0;
     }

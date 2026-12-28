@@ -1,125 +1,72 @@
 using System;
-using System.Collections.Generic;
 using Zan.Gui;
-using Zan.Gui.Widget;
 
 namespace Zan.Industrial.Hmi;
 
-// 报警列表（alarm list）：时间 / 级别 / 位号 / 描述 / 状态五列，
-// 未确认行以优先级色底显示，点击行选中。
-public class AlarmList : Control {
-    public override string Kind() { return "AlarmList"; }
-    public override Control CreateCloneShell() { return new AlarmList(); }
-    // 数据源（可与 AlarmBanner 共享同一份报警）。
-    public AlarmBuffer buffer;
-    private List<AlarmListRow> visibleRows;
-    // 当前选中行下标（-1 = 无）。
-    public int selected;
-    // 选中行变化时触发。
-    [Event]
-    public UiEvent RowClick;
+// 可滚动工业报警记录表（显示时间、级别、位号、描述与确认状态，点击单行确认）。
+public class AlarmList : CustomWidget {
+    public AlarmBuffer Buffer;
+    public int RowHeight = 28;
+    public int ScrollY = 0;
+    public int PreferredHeight = 220;
 
-    // 自带缓冲区（设计器 / 表单编译路径用）。
-    public AlarmList() : this(new AlarmBuffer()) { }
-
-    // 换绑缓冲区（与 AlarmBanner 共享同一份报警）。
-    public void Bind(AlarmBuffer buf) { buffer = buf; }
-
-    // 当前绑定的缓冲区。
-    public AlarmBuffer Buffer() { return buffer; }
-
-    // 共享缓冲区构造。
     public AlarmList(AlarmBuffer buf) {
-        this.InitControl("alarmList");
-        buffer = buf;
-        visibleRows = new List<AlarmListRow>();
-        selected = -1;
-        wiresOwnEvents = true;
-        RowClick = new UiEvent();
+        this.Buffer = buf;
+        this.WantsWheel = true;
     }
 
-    // 当前选中行下标（-1 = 无选中）。
-    public int Selected() { return selected; }
-    // 选中的报警记录；无选中或下标越界返回 null。
-    public AlarmItem SelectedItem() {
-        if (selected < 0 || selected >= buffer.Count()) { return null; }
-        return buffer.At(selected);
+    public override int MeasureHeight(int maxWidthPx, int scale) {
+        return this.PreferredHeight * scale / 100;
     }
 
-    // 覆写：无设计器属性（内容由数据源驱动）。
-    protected override List<PropSpec> DefineProps() {
-        return new List<PropSpec>();
+    public override void OnWheel(int localX, int localY, int widthPx, int heightPx, int deltaX, int deltaY, int modifiers) {
+        int maxS = this.Buffer.Count() * this.RowHeight - (heightPx - 28);
+        if (maxS < 0) { maxS = 0; }
+        this.ScrollY = this.ScrollY - deltaY;
+        if (this.ScrollY < 0) { this.ScrollY = 0; }
+        if (this.ScrollY > maxS) { this.ScrollY = maxS; }
     }
 
-    public override void Arrange(int x, int y, int w, int h) {
-        bx = x; by = y; bw = w > 0 ? w : 0; bh = h > 0 ? h : 0;
-        App app = this.FindApp();
-        if (app == null) { return; }
-        int rowH = app.theme.heightSmall;
-        if (rowH < 1) { return; }
-        int count = buffer != null ? buffer.Count() : 0;
-        int shown = bh > rowH ? (bh - rowH + rowH - 1) / rowH : 0;
-        if (shown > count) { shown = count; }
-        while (visibleRows.Count > shown) {
-            AlarmListRow removed = visibleRows[visibleRows.Count - 1];
-            visibleRows.RemoveAt(visibleRows.Count - 1);
-            this.Remove(removed);
+    public override void OnMouseDown(int localX, int localY, int widthPx, int heightPx, int button, int modifiers) {
+        if (button != 0 || localY < 28) { return; }
+        int idx = (localY - 28 + this.ScrollY) / this.RowHeight;
+        int cnt = this.Buffer.Count();
+        int rev = cnt - 1 - idx;
+        if (rev >= 0 && rev < cnt) {
+            this.Buffer.At(rev).Ack();
         }
-        for (int i = 0; i < shown; i = i + 1) {
-            int index = count - 1 - i;
-            AlarmItem item = buffer.At(index);
-            AlarmListRow row = i < visibleRows.Count ? visibleRows[i] : null;
-            if (row == null || row.Item != item) {
-                if (row != null) { this.Remove(row); }
-                row = new AlarmListRow(this, item);
-                if (i < visibleRows.Count) { visibleRows[i] = row; }
-                else { visibleRows.Add(row); }
-                this.Add(row);
+    }
+
+    public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
+        if (w <= 20 || h <= 20) { return; }
+        ctx.FillRoundRect(x, y, w, h, 8, theme.Surface);
+        ctx.BorderRoundRect(x, y, w, h, 8, theme.SurfaceBorder);
+
+        int hdrH = 28;
+        ctx.FillRect(x + 1, y + 1, w - 2, hdrH - 1, theme.Bg);
+        ctx.DrawText(x + 10, y + 6, 80, 18, "时间", theme.Muted, 11, true, false);
+        ctx.DrawText(x + 92, y + 6, 60, 18, "级别", theme.Muted, 11, true, false);
+        ctx.DrawText(x + 156, y + 6, 90, 18, "位号", theme.Muted, 11, true, false);
+        ctx.DrawText(x + 250, y + 6, w - 260, 18, "描述", theme.Muted, 11, true, false);
+        ctx.DrawLine(x, y + hdrH, x + w, y + hdrH, 1, theme.SurfaceBorder);
+
+        int cnt = this.Buffer.Count();
+        ctx.SetClip(x + 1, y + hdrH, w - 2, h - hdrH - 1);
+        for (int i = 0; i < cnt; i = i + 1) {
+            int ry = y + hdrH + i * this.RowHeight - this.ScrollY;
+            if (ry + this.RowHeight < y + hdrH || ry > y + h) { continue; }
+            AlarmItem a = this.Buffer.At(cnt - 1 - i);
+            int lvCol = AlarmItem.ColorOf(theme, a.Priority());
+            if (!a.IsAcked()) {
+                ctx.FillRect(x + 1, ry, w - 2, this.RowHeight, theme.RowSelected);
             }
-            row.Index = index;
-            row.Arrange(bx, by + rowH * (i + 1), bw, rowH);
+            ctx.DrawText(x + 10, ry + 6, 80, 16, a.Stamp(), theme.Muted, 11, false, false);
+            ctx.DrawText(x + 92, ry + 6, 60, 16, AlarmItem.LevelOf(a.Priority()), lvCol, 11, true, false);
+            ctx.DrawText(x + 156, ry + 6, 90, 16, a.Point(), theme.Text, 11, false, false);
+            string desc = a.Message() + (a.IsAcked() ? " [已确认]" : "");
+            ctx.DrawText(x + 250, ry + 6, w - 260, 16, desc, theme.Text, 11, false, false);
+            ctx.DrawLine(x, ry + this.RowHeight, x + w, ry + this.RowHeight, 1, theme.SurfaceBorder);
         }
-    }
-
-    internal void SelectRow(AlarmListRow row) {
-        if (buffer == null || row.Parent() != this || row.Index < 0
-            || row.Index >= buffer.Count() || buffer.At(row.Index) != row.Item) { return; }
-        selected = row.Index;
-        RowClick.Raise(this);
-        this.RequestRedraw();
-    }
-
-    // 覆写：固定首选尺寸 480 x 200（逻辑 px）。
-    public override void OnMeasure(App app) {
-        prefW = app.Scale(480);
-        prefH = app.Scale(200);
-    }
-
-    // 覆写：画表头与五列报警行（最新在最上），点击行选中并触发 RowClick。
-    public override void OnPaint(App app) {
-        Canvas c = app.canvas;
-        Theme t = app.theme;
-        int fs = Style.FontFallback(app, "small");
-        int rowH = t.heightSmall;
-        c.FillRect(bx, by, bw, bh, Style.Part(app, "hmi", "panel", "", "", "", Style.SNormal()).BgOr(0));
-        c.DrawRect(bx, by, bw, bh, Style.Part(app, "hmi", "panel", "", "", "", Style.SNormal()).BorderOr(0), 1);
-
-        int c0 = bx + app.Scale(8);
-        int c1 = c0 + app.Scale(76);
-        int c2 = c1 + app.Scale(60);
-        int c3 = c2 + app.Scale(110);
-        int c4 = bx + bw - app.Scale(70);
-        c.FillRect(bx, by, bw, rowH, Style.Part(app, "hmi", "track", "", "", "", Style.SNormal()).BgOr(0));
-        c.DrawText(c0, by + rowH / 2 - Canvas.FontHeight(fs) / 2, "时间",
-                   Style.Part(app, "hmi", "label", "", "", "", Style.SNormal()).FgOr(0), fs);
-        c.DrawText(c1, by + rowH / 2 - Canvas.FontHeight(fs) / 2, "级别",
-                   Style.Part(app, "hmi", "label", "", "", "", Style.SNormal()).FgOr(0), fs);
-        c.DrawText(c2, by + rowH / 2 - Canvas.FontHeight(fs) / 2, "位号",
-                   Style.Part(app, "hmi", "label", "", "", "", Style.SNormal()).FgOr(0), fs);
-        c.DrawText(c3, by + rowH / 2 - Canvas.FontHeight(fs) / 2, "描述",
-                   Style.Part(app, "hmi", "label", "", "", "", Style.SNormal()).FgOr(0), fs);
-        c.DrawText(c4, by + rowH / 2 - Canvas.FontHeight(fs) / 2, "状态",
-                   Style.Part(app, "hmi", "label", "", "", "", Style.SNormal()).FgOr(0), fs);
-
+        ctx.ResetClip();
     }
 }

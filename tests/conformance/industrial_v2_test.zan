@@ -1,0 +1,74 @@
+using System;
+using System.Collections.Generic;
+using Zan.Gui;
+using Zan.Gui.Core;
+using Zan.Industrial.Hmi;
+
+namespace IndustrialV2Test;
+
+public static class Program {
+    public static int Main() {
+        TagTable tags = new TagTable();
+        IoTag temp = tags.Add("TI-101", "°C", 10).Range(0, 1200).Limits(100, 900);
+        IoTag press = tags.Add("PI-201", "kPa", 10).Range(0, 5000).Limits(500, 4200);
+        temp.SetRaw(955); // 高报 95.5 °C
+        press.SetRaw(2150);
+
+        if (temp.TextWithUnit() != "95.5 °C" || temp.Alarm() != 2) {
+            Console.WriteLine("FAIL tag format/alarm");
+            return 1;
+        }
+
+        AlarmBuffer alarms = new AlarmBuffer();
+        alarms.Scan(tags);
+        if (alarms.UnackedCount() != 1) {
+            Console.WriteLine("FAIL alarm scan");
+            return 1;
+        }
+
+        Trend trend = new Trend("Process Trend");
+        trend.AddPen("Temp", temp, unchecked((int)0xFF38BDF8U), 32);
+        for (int i = 0; i < 10; i = i + 1) {
+            temp.SetRaw(600 + i * 35);
+            trend.SampleAll();
+        }
+
+        Gauge gauge = new Gauge("Reactor Temp", temp);
+        Bargraph bar = new Bargraph("Pressure", press, false);
+        Digital dig = new Digital("TI-101", temp);
+        Led led = new Led("Motor", 1);
+        AlarmBanner banner = new AlarmBanner(alarms);
+        AlarmList alist = new AlarmList(alarms);
+        DeviceCard card = new DeviceCard("Pump P-101", true).AddTag(temp).AddTag(press);
+        EquipPanel equip = new EquipPanel("Mixer M-01").AddTag(temp);
+        equip.SendCommand("start");
+        if (!equip.Running) { Console.WriteLine("FAIL equip start"); return 1; }
+
+        NumPad pad = new NumPad("Target");
+        pad.PressKey("8"); pad.PressKey("5"); pad.PressKey("."); pad.PressKey("5");
+        if (pad.Buffer != "85.5") { Console.WriteLine("FAIL numpad"); return 1; }
+
+        List<DrawCmd> cmds = new List<DrawCmd>();
+        PaintContext ctx = new PaintContext(cmds);
+        Theme theme = new Theme();
+        gauge.Paint(ctx, theme, 0, 0, 180, 160, 100);
+        bar.Paint(ctx, theme, 0, 0, 240, 64, 100);
+        dig.Paint(ctx, theme, 0, 0, 180, 68, 100);
+        led.Paint(ctx, theme, 0, 0, 120, 32, 100);
+        trend.Paint(ctx, theme, 0, 0, 400, 200, 100);
+        banner.Paint(ctx, theme, 0, 0, 600, 36, 100);
+        alist.Paint(ctx, theme, 0, 0, 600, 200, 100);
+        card.Paint(ctx, theme, 0, 0, 240, 128, 100);
+        equip.Paint(ctx, theme, 0, 0, 260, 160, 100);
+        pad.Paint(ctx, theme, 0, 0, 240, 220, 100);
+
+        if (ctx.CommandCount < 60) {
+            Console.WriteLine("FAIL hmi paint cmds=" + ctx.CommandCount.ToString());
+            return 1;
+        }
+
+        Console.WriteLine("PASS industrial_v2 (widgets=10, unacked=" + alarms.UnackedCount().ToString()
+            + ", drawCmds=" + ctx.CommandCount.ToString() + ")");
+        return 0;
+    }
+}

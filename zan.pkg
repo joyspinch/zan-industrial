@@ -1,10 +1,10 @@
 name = "Zan.Industrial"
 namespace_root = "Zan.Industrial"
-version = "1.0.0"
-description = "[experimental] Industrial HMI & SCADA components for Zan GUI (Gauges, Trends, Alarms, Equipment Panels)"
+version = "2.0.0"
+description = "Industrial HMI & SCADA components on Zan.Gui v2 CustomWidget (Gauges, Bargraphs, Digital, LEDs, Trends, Alarms, Equipment Panels, NumPad)"
 author = "Zan Authors"
 license = "LicenseRef-Zan-MIT-Custom"
 capabilities = ["Clipboard", "File", "Native"]
 
 [dependencies]
-Zan.Gui = { version = "^1.0.0", source = "github:joyspinch/zan-gui#main" }
+Zan.Gui = { version = "^2.0.0", source = "github:joyspinch/zan-gui#main" }

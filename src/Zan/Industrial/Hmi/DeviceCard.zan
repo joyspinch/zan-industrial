@@ -4,128 +4,49 @@ using Zan.Gui;
 
 namespace Zan.Industrial.Hmi;
 
-public class DeviceCard : Control {
-    public override string Kind() { return "DeviceCard"; }
-    public override Control CreateCloneShell() { return new DeviceCard(); }
-    // 设备名（卡片左上标题）。
-    public string title;
-    // 设备状态（0 停机 / 1 运行 / 2 报警 / 3 故障 / 4 离线）。
-    public Binding<int> State;
-    // 强类型数据行实体列表（唯一主表示）。
-    public List<DeviceCardRow> rows;
+// 设备状态摘要卡片（设备名、运行状态灯、多组实时过程位号）。
+public class DeviceCard : CustomWidget {
+    public string Name = "";
+    public bool Running = false;
+    public List<IoTag> Tags = new List<IoTag>();
+    public int PreferredHeight = 128;
 
-    public DeviceCard() : this("") { }
-
-    // 以设备名构造空卡片（数据行经 Row 追加）。
-    public DeviceCard(string name) {
-        this.InitControl("deviceCard");
-        title = name;
-        State = 0;
-        rows = new List<DeviceCardRow>();
-        wiresOwnEvents = true;
+    public DeviceCard(string name, bool running = true) {
+        this.Name = name != null ? name : "";
+        this.Running = running;
     }
 
-    // 写入设备状态（取值见类注释）。
-    public void Set(int st) { State.Set(st); }
-    // 数据行数。
-    public int RowCount() { return rows.Count; }
-
-    // 强类型实体主方法：追加一行实体。
-    public DeviceCard AddRow(DeviceCardRow r) {
-        if (r != null) {
-            rows.Add(r);
-        }
+    public DeviceCard AddTag(IoTag tag) {
+        this.Tags.Add(tag);
         return this;
     }
 
-    // 追加一行"名称 : 数值"。
-    public DeviceCard Row(string label, IoTag t) {
-        return this.AddRow(new DeviceCardRow(label, t));
+    public override int MeasureHeight(int maxWidthPx, int scale) {
+        return this.PreferredHeight * scale / 100;
     }
 
-    // 覆写：返回设计器属性清单（设备名 / 状态信号）。
-    protected override List<PropSpec> DefineProps() {
-        List<PropSpec> ps = new List<PropSpec>();
-        ps.Add(PropSpec.Text("label", "Title").Str((Control c) => ((DeviceCard)c).title, (Control c, string v) => { ((DeviceCard)c).title = v; }));
-        ps.Add(PropSpec.IntSlot("State", (Control c) => ((DeviceCard)c).State, (Control c, Binding<int> b) => { ((DeviceCard)c).State = b; }));
-        return ps;
-    }
+    public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
+        if (w <= 20 || h <= 20) { return; }
+        bool hasAlarm = false;
+        for (int i = 0; i < this.Tags.Count; i = i + 1) {
+            if (this.Tags[i].Alarm() != 0) { hasAlarm = true; break; }
+        }
+        ctx.FillRoundRect(x, y, w, h, 8, theme.Surface);
+        ctx.BorderRoundRect(x, y, w, h, 8, hasAlarm ? theme.Danger : theme.SurfaceBorder);
 
-    // 状态文字。
-    public static string TextOf(int st) {
-        if (st == 1) { return "运行"; }
-        if (st == 2) { return "报警"; }
-        if (st == 3) { return "故障"; }
-        if (st == 4) { return "离线"; }
-        return "停机";
-    }
+        int dotCol = hasAlarm ? theme.Danger : (this.Running ? theme.Success : theme.Muted);
+        ctx.FillCircle(x + 16, y + 18, 5, dotCol);
+        ctx.DrawText(x + 28, y + 10, w - 100, 18, this.Name, theme.Text, 13, true, false);
+        ctx.DrawText(x + w - 72, y + 10, 62, 18, this.Running ? "RUN" : "STOP", dotCol, 11, true, true);
+        ctx.DrawLine(x + 10, y + 34, x + w - 10, y + 34, 1, theme.SurfaceBorder);
 
-    // 覆写：首选高度 = 标题行 + 数据行数 x 行高 + 边距。
-    public override void OnMeasure(App app) {
-        prefW = app.Scale(240);
-        prefH = app.theme.heightLarge
-                + app.Scale(22) * rows.Count + app.Scale(24);
-    }
-
-    // 覆写：画设备名、状态芯片、左侧状态色条与数据行，整卡可点击。
-    public override void OnPaint(App app) {
-        Canvas c = app.canvas;
-        Theme t = app.theme;
-        int sNorm = Style.SNormal();
-        int rad = t.borderRadiusMedium;
-        int st = State.Get();
-        int col = Led.ColorOf(app, st);
-        int hv = app.focus.IsHovered(this.WidgetId()) ? 100 : 0;
-        StyleBox panelStyle = Style.Part(app, "hmi", "panel", "", "", "", sNorm);
-        int trackNormBg = Style.Part(app, "hmi", "track", "", "", "", sNorm).BgOr(0);
-        int cardBg = hv == 0
-            ? panelStyle.BgOr(0)
-            : ColorMath.LerpColor(panelStyle.BgOr(0), Style.Part(app, "hmi", "track", "", "", "", Style.SHover()).BgOr(0), hv);
-        c.FillRoundRect(bx, by, bw, bh, rad, cardBg);
-        c.DrawRoundRect(bx, by, bw, bh, rad, panelStyle.BorderOr(0), 1);
-        // 左侧状态色条，远距离一眼看出设备状态。
-        c.FillRect(bx, by + rad, app.Scale(4), bh - rad * 2, col);
-
-        int pad = app.Scale(10);
-        int fsT = Style.FontFallback(app, "medium");
-        int fs = Style.FontFallback(app, "small");
-        int valueFg = Style.Part(app, "hmi", "value", "", "", "", sNorm).FgOr(0);
-        int labelX = bx + pad + app.Scale(4);
-        c.DrawText(labelX, by + pad, title, valueFg, fsT);
-        string sTxt = DeviceCard.TextOf(st);
-        int chipW = Canvas.MeasureText(sTxt, fs) + app.Scale(16);
-        int chipH = Canvas.FontHeight(fs) + app.Scale(6);
-        int chipX = bx + bw - pad - chipW;
-        c.FillRoundRect(chipX, by + pad, chipW, chipH, chipH / 2, ColorMath.LerpColor(trackNormBg, col, 35));
-        c.DrawTextCentered(chipX, by + pad, chipW, chipH, sTxt, col, fs);
-
-        int rowCount = rows.Count;
-        if (rowCount == 0) { return; }
-        int labelFg = Style.Part(app, "hmi", "label", "", "", "", sNorm).FgOr(0);
-        int errBg = 0;
-        bool hasErrBg = false;
-        int y = by + pad + chipH + app.Scale(8);
-        int rowFit = app.Scale(18);
-        int rowStep = app.Scale(20);
-        int bottomY = by + bh;
-        int rightX = bx + bw - pad;
-        for (int i = 0; i < rowCount; i = i + 1) {
-            if (y + rowFit > bottomY) { break; }
-            DeviceCardRow r = rows[i];
-            IoTag tg = r.tag;
-            c.DrawText(labelX, y, r.name, labelFg, fs);
-            string val = (tg != null && tg.IsGood()) ? tg.TextWithUnit() : "----";
-            int vw = Canvas.MeasureText(val, fs);
-            int vc = valueFg;
-            if (tg != null && tg.Alarm() != 0) {
-                if (!hasErrBg) {
-                    errBg = Style.Part(app, "hmi", "status", "", "error", "", sNorm).BgOr(0);
-                    hasErrBg = true;
-                }
-                vc = errBg;
-            }
-            c.DrawText(rightX - vw, y, val, vc, fs);
-            y = y + rowStep;
+        int ry = y + 42;
+        for (int i = 0; i < this.Tags.Count && ry + 20 <= y + h - 6; i = i + 1) {
+            IoTag t = this.Tags[i];
+            int vc = t.Alarm() != 0 ? theme.Danger : theme.Accent;
+            ctx.DrawText(x + 12, ry, w / 2 - 12, 18, t.Name(), theme.Muted, 11, false, false);
+            ctx.DrawText(x + w / 2, ry, w / 2 - 12, 18, t.TextWithUnit(), vc, 12, true, false);
+            ry = ry + 22;
         }
     }
 }

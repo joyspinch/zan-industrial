@@ -38,8 +38,8 @@ class Program {
         TrendPen pen = new TrendPen("Pen1", t1, 16711680, 100);
         Console.WriteLine("Pen title: " + pen.Title());
 
-        DeviceCardRow cardRow = DeviceCardRow.Of("MainPump", t1);
-        Console.WriteLine("CardRow name: " + cardRow.name);
+        DeviceCard card = new DeviceCard("MainPump", true).AddTag(t1);
+        Console.WriteLine("CardRow name: " + card.Name);
 
         // 3. Protobuf Wire Writer & Reader
         Console.WriteLine("-- 3. Protobuf --");

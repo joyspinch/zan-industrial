@@ -29,62 +29,80 @@ public class Gauge : CustomWidget {
         return this.StartDeg + this.SweepDeg * norm;
     }
 
+    private static int S(int dp, int scale) {
+        int v = PixelGrid.Scale(dp, scale);
+        return (dp > 0 && v < 1) ? 1 : v;
+    }
+
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
-        if (w <= 20 || h <= 20) { return; }
-        ctx.FillRoundRect(x, y, w, h, 8, theme.Surface);
-        ctx.BorderRoundRect(x, y, w, h, 8, this.Tag.Alarm() != 0 ? theme.Danger : theme.SurfaceBorder);
+        int s = scale > 0 ? scale : 100;
+        if (w <= S(20, s) || h <= S(20, s)) { return; }
+        int rad = S(8, s);
+        ctx.FillRoundRect(x, y, w, h, rad, theme.Surface);
+        ctx.BorderRoundRect(x, y, w, h, rad, this.Tag.Alarm() != 0 ? theme.Danger : theme.SurfaceBorder);
 
         int cx = x + w / 2;
-        int cy = y + h / 2 + 6;
-        int r = (w < h ? w : h) / 2 - 22;
-        if (r < 16) { r = 16; }
+        int cy = y + h / 2 + S(6, s);
+        int r = (w < h ? w : h) / 2 - S(22, s);
+        int minR = S(16, s);
+        if (r < minR) { r = minR; }
+
+        int arcW = S(8, s);
+        int limArcW = S(3, s);
+        int limOffset = S(6, s);
 
         // 背景弧（150° 到 390°）
-        ctx.DrawArc(cx, cy, r, this.StartDeg, this.SweepDeg, 8, theme.TrackBg);
+        ctx.DrawArc(cx, cy, r, this.StartDeg, this.SweepDeg, arcW, theme.TrackBg);
 
         // 低报 / 高报区间提示弧（外圈细弧）
         if (this.Tag.loLimit != this.Tag.hiLimit) {
             double loAng = this.AngleOf(this.Tag.loLimit);
             double hiAng = this.AngleOf(this.Tag.hiLimit);
             if (loAng > this.StartDeg + 1.0) {
-                ctx.DrawArc(cx, cy, r + 6, this.StartDeg, loAng - this.StartDeg, 3, theme.Warning);
+                ctx.DrawArc(cx, cy, r + limOffset, this.StartDeg, loAng - this.StartDeg, limArcW, theme.Warning);
             }
             if (hiAng < this.StartDeg + this.SweepDeg - 1.0) {
-                ctx.DrawArc(cx, cy, r + 6, hiAng, (this.StartDeg + this.SweepDeg) - hiAng, 3, theme.Danger);
+                ctx.DrawArc(cx, cy, r + limOffset, hiAng, (this.StartDeg + this.SweepDeg) - hiAng, limArcW, theme.Danger);
             }
         }
 
         // 主刻度线（6 等分）
+        int tickIn = S(11, s);
+        int tickOut = S(5, s);
+        int tickW = S(1, s);
         for (int ti = 0; ti <= 6; ti = ti + 1) {
             double ta = (this.StartDeg + this.SweepDeg * (double)ti / 6.0) * 0.017453292519943295;
-            int x0 = cx + (int)(Math.Cos(ta) * (double)(r - 11));
-            int y0 = cy + (int)(Math.Sin(ta) * (double)(r - 11));
-            int x1 = cx + (int)(Math.Cos(ta) * (double)(r - 5));
-            int y1 = cy + (int)(Math.Sin(ta) * (double)(r - 5));
-            ctx.DrawLine(x0, y0, x1, y1, 1, theme.Muted);
+            int x0 = cx + (int)(Math.Cos(ta) * (double)(r - tickIn));
+            int y0 = cy + (int)(Math.Sin(ta) * (double)(r - tickIn));
+            int x1 = cx + (int)(Math.Cos(ta) * (double)(r - tickOut));
+            int y1 = cy + (int)(Math.Sin(ta) * (double)(r - tickOut));
+            ctx.DrawLine(x0, y0, x1, y1, tickW, theme.Muted);
         }
 
         int pct = this.Tag.Percent();
         double sweep = this.SweepDeg * (double)pct / 100.0;
         int valCol = !this.Tag.IsGood() ? theme.Muted : (this.Tag.Alarm() == 2 ? theme.Danger : (this.Tag.Alarm() == 1 ? theme.Warning : theme.Accent));
         if (sweep > 0.5) {
-            ctx.DrawArc(cx, cy, r, this.StartDeg, sweep, 8, valCol);
+            ctx.DrawArc(cx, cy, r, this.StartDeg, sweep, arcW, valCol);
         }
 
         // 指针
         double angRad = (this.StartDeg + sweep) * 0.017453292519943295;
-        int nx = cx + (int)(Math.Cos(angRad) * (double)(r - 8));
-        int ny = cy + (int)(Math.Sin(angRad) * (double)(r - 8));
-        ctx.DrawLine(cx, cy, nx, ny, 3, theme.Text);
-        ctx.FillCircle(cx, cy, 5, valCol);
+        int nx = cx + (int)(Math.Cos(angRad) * (double)(r - S(8, s)));
+        int ny = cy + (int)(Math.Sin(angRad) * (double)(r - S(8, s)));
+        ctx.DrawLine(cx, cy, nx, ny, S(3, s), theme.Text);
+        ctx.FillCircle(cx, cy, S(5, s), valCol);
 
         // 读数、量程下限/上限与标题
+        int pad = S(8, s);
+        int limW = S(48, s);
+        int limH = S(14, s);
         string valStr = this.Tag.IsGood() ? this.Tag.TextWithUnit() : "BAD";
-        ctx.DrawText(x + 8, cy + 12, w - 16, 20, valStr, valCol, 13, true, true);
-        ctx.DrawText(x + 8, y + h - 18, 48, 14, IoTag.Format(this.Tag.Min(), this.Tag.Scale()), theme.Muted, 9, false, false);
-        ctx.DrawText(x + w - 56, y + h - 18, 48, 14, IoTag.Format(this.Tag.Max(), this.Tag.Scale()), theme.Muted, 9, false, true);
+        ctx.DrawText(x + pad, cy + S(12, s), w - pad * 2, S(20, s), valStr, valCol, theme.ScaleFontPx(13, s), true, true);
+        ctx.DrawText(x + pad, y + h - S(18, s), limW, limH, IoTag.Format(this.Tag.Min(), this.Tag.Scale()), theme.Muted, theme.ScaleFontPx(9, s), false, false);
+        ctx.DrawText(x + w - limW - pad, y + h - S(18, s), limW, limH, IoTag.Format(this.Tag.Max(), this.Tag.Scale()), theme.Muted, theme.ScaleFontPx(9, s), false, true);
         if (this.Title != "") {
-            ctx.DrawText(x + 8, y + 6, w - 16, 18, this.Title, theme.Muted, 11, false, true);
+            ctx.DrawText(x + pad, y + S(6, s), w - pad * 2, S(18, s), this.Title, theme.Muted, theme.ScaleFontPx(11, s), false, true);
         }
     }
 }

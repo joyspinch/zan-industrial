@@ -17,17 +17,25 @@ public class Digital : CustomWidget {
         return this.PreferredHeight * scale / 100;
     }
 
+    private static int S(int dp, int scale) {
+        int v = PixelGrid.Scale(dp, scale);
+        return (dp > 0 && v < 1) ? 1 : v;
+    }
+
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
-        if (w <= 16 || h <= 16) { return; }
+        int s = scale > 0 ? scale : 100;
+        if (w <= S(16, s) || h <= S(16, s)) { return; }
         int al = this.Tag.Alarm();
         int border = al == 2 ? theme.Danger : (al == 1 ? theme.Warning : theme.SurfaceBorder);
         int fg = !this.Tag.IsGood() ? theme.Muted : (al == 2 ? theme.Danger : (al == 1 ? theme.Warning : theme.Accent));
 
-        ctx.FillRoundRect(x, y, w, h, 6, theme.InputBg);
-        ctx.BorderRoundRect(x, y, w, h, 6, border);
+        int rad = S(6, s);
+        int padX = S(10, s);
+        ctx.FillRoundRect(x, y, w, h, rad, theme.InputBg);
+        ctx.BorderRoundRect(x, y, w, h, rad, border);
         string title = this.Label != "" ? this.Label : this.Tag.Name();
-        ctx.DrawText(x + 10, y + 6, w - 20, 16, title, theme.Muted, 11, false, false);
+        ctx.DrawText(x + padX, y + S(6, s), w - padX * 2, S(16, s), title, theme.Muted, theme.ScaleFontPx(11, s), false, false);
         string val = this.Tag.IsGood() ? this.Tag.TextWithUnit() : "--- BAD ---";
-        ctx.DrawText(x + 10, y + 26, w - 20, h - 32, val, fg, 20, true, false);
+        ctx.DrawText(x + padX, y + S(26, s), w - padX * 2, h - S(32, s), val, fg, theme.ScaleFontPx(20, s), true, false);
     }
 }

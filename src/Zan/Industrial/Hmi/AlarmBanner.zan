@@ -23,22 +23,37 @@ public class AlarmBanner : CustomWidget {
         }
     }
 
+    private static int S(int dp, int scale) {
+        int v = PixelGrid.Scale(dp, scale);
+        return (dp > 0 && v < 1) ? 1 : v;
+    }
+
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
-        if (w <= 20 || h <= 12) { return; }
+        int s = scale > 0 ? scale : 100;
+        if (w <= S(20, s) || h <= S(12, s)) { return; }
         int unacked = this.Buffer.UnackedCount();
         AlarmItem? newest = this.Buffer.Newest();
         int bg = unacked > 0 ? theme.Danger : theme.Surface;
         int fg = unacked > 0 ? theme.DangerText : theme.Muted;
-        ctx.FillRoundRect(x, y, w, h, 6, bg);
-        ctx.BorderRoundRect(x, y, w, h, 6, unacked > 0 ? theme.Danger : theme.SurfaceBorder);
+        int rad = S(6, s);
+        ctx.FillRoundRect(x, y, w, h, rad, bg);
+        ctx.BorderRoundRect(x, y, w, h, rad, unacked > 0 ? theme.Danger : theme.SurfaceBorder);
 
         string msg = newest != null
             ? ("[" + AlarmItem.LevelOf(newest.Priority()) + "] " + newest.Point() + " · " + newest.Message() + " (" + unacked.ToString() + ")")
             : "系统正常 · 无活动报警";
-        ctx.DrawText(x + 12, y + 8, w - 96, h - 14, msg, fg, 12, unacked > 0, false);
+        int padX = S(12, s);
+        int padY = S(8, s);
+        int btnW = S(66, s);
+        int btnRightPad = S(10, s);
+        int textW = unacked > 0 ? (w - padX - btnW - btnRightPad - S(8, s)) : (w - padX * 2);
+        if (textW < S(24, s)) { textW = S(24, s); }
+        ctx.DrawText(x + padX, y + padY, textW, h - S(14, s), msg, fg, theme.ScaleFontPx(12, s), unacked > 0, false);
         if (unacked > 0) {
-            ctx.FillRoundRect(x + w - 76, y + 6, 66, h - 12, 4, theme.Bg);
-            ctx.DrawText(x + w - 76, y + 8, 66, h - 14, "确认全部", theme.Text, 11, true, true);
+            int btnX = x + w - btnW - btnRightPad;
+            int btnPadY = S(6, s);
+            ctx.FillRoundRect(btnX, y + btnPadY, btnW, h - btnPadY * 2, S(4, s), theme.Bg);
+            ctx.DrawText(btnX, y + padY, btnW, h - S(14, s), "确认全部", theme.Text, theme.ScaleFontPx(11, s), true, true);
         }
     }
 }

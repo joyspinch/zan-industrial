@@ -40,19 +40,32 @@ public class Trend : CustomWidget {
         this.hoverX = localX;
     }
 
-    public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
-        if (w <= 32 || h <= 32) { return; }
-        ctx.FillRoundRect(x, y, w, h, 8, theme.Surface);
-        ctx.BorderRoundRect(x, y, w, h, 8, theme.SurfaceBorder);
+    private static int S(int dp, int scale) {
+        int v = PixelGrid.Scale(dp, scale);
+        return (dp > 0 && v < 1) ? 1 : v;
+    }
 
-        int px = x + 44;
-        int py = y + 28;
-        int pw = w - 58;
-        int ph = h - 42;
-        if (pw < 16 || ph < 16) { return; }
+    public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
+        int s = scale > 0 ? scale : 100;
+        if (w <= S(32, s) || h <= S(32, s)) { return; }
+        int rad = S(8, s);
+        ctx.FillRoundRect(x, y, w, h, rad, theme.Surface);
+        ctx.BorderRoundRect(x, y, w, h, rad, theme.SurfaceBorder);
+
+        int px = x + S(44, s);
+        int py = y + S(28, s);
+        int pw = w - S(58, s);
+        int ph = h - S(42, s);
+        if (pw < S(16, s) || ph < S(16, s)) { return; }
+
+        int lineW = S(2, s);
+        int gridW = S(1, s);
+        int fsTitle = theme.ScaleFontPx(12, s);
+        int fsAxis = theme.ScaleFontPx(9, s);
+        int fsLegend = theme.ScaleFontPx(10, s);
 
         if (this.Title != "") {
-            ctx.DrawText(x + 14, y + 6, w / 2, 18, this.Title, theme.Text, 12, true, false);
+            ctx.DrawText(x + S(14, s), y + S(6, s), w / 2, S(18, s), this.Title, theme.Text, fsTitle, true, false);
         }
 
         // 网格背景与主笔量程刻度
@@ -60,26 +73,29 @@ public class Trend : CustomWidget {
         if (this.ShowGrid) {
             for (int g = 1; g < 4; g = g + 1) {
                 int gy = py + ph * g / 4;
-                ctx.DrawLine(px, gy, px + pw, gy, 1, theme.SurfaceBorder);
+                ctx.DrawLine(px, gy, px + pw, gy, gridW, theme.SurfaceBorder);
             }
         }
         if (this.Pens.Count > 0) {
             IoTag p0 = this.Pens[0].Point();
-            ctx.DrawText(x + 4, py - 4, 36, 14, IoTag.Format(p0.Max(), p0.Scale()), theme.Muted, 9, false, false);
-            ctx.DrawText(x + 4, py + ph - 10, 36, 14, IoTag.Format(p0.Min(), p0.Scale()), theme.Muted, 9, false, false);
+            ctx.DrawText(x + S(4, s), py - S(4, s), S(36, s), S(14, s), IoTag.Format(p0.Max(), p0.Scale()), theme.Muted, fsAxis, false, false);
+            ctx.DrawText(x + S(4, s), py + ph - S(10, s), S(36, s), S(14, s), IoTag.Format(p0.Min(), p0.Scale()), theme.Muted, fsAxis, false, false);
             if (this.ShowLimits && p0.loLimit != p0.hiLimit) {
                 int span = p0.Max() - p0.Min();
                 if (span > 0) {
                     int yHi = py + ph - (p0.hiLimit - p0.Min()) * ph / span;
                     int yLo = py + ph - (p0.loLimit - p0.Min()) * ph / span;
-                    if (yHi >= py && yHi <= py + ph) { ctx.DrawLine(px, yHi, px + pw, yHi, 1, theme.Danger); }
-                    if (yLo >= py && yLo <= py + ph) { ctx.DrawLine(px, yLo, px + pw, yLo, 1, theme.Warning); }
+                    if (yHi >= py && yHi <= py + ph) { ctx.DrawLine(px, yHi, px + pw, yHi, gridW, theme.Danger); }
+                    if (yLo >= py && yLo <= py + ph) { ctx.DrawLine(px, yLo, px + pw, yLo, gridW, theme.Warning); }
                 }
             }
         }
 
         // 绘制每支笔曲线
-        int lx = x + w - 14;
+        int lx = x + w - S(14, s);
+        int legStep = S(84, s);
+        int legBox = S(10, s);
+        int minLegX = x + S(100, s);
         for (int pi = 0; pi < this.Pens.Count; pi = pi + 1) {
             TrendPen pen = this.Pens[pi];
             int n = pen.Count();
@@ -88,37 +104,83 @@ public class Trend : CustomWidget {
             int span = hi - lo;
             if (span <= 0) { span = 1; }
             if (n >= 2) {
-                int[] xs = new int[n];
-                int[] ys = new int[n];
-                for (int i = 0; i < n; i = i + 1) {
-                    xs[i] = px + i * pw / (pen.capacity - 1);
-                    int v = pen.At(i);
-                    int ny = py + ph - (v - lo) * ph / span;
-                    if (ny < py) { ny = py; }
-                    if (ny > py + ph) { ny = py + ph; }
-                    ys[i] = ny;
+                int capDenom = pen.capacity > 1 ? (pen.capacity - 1) : 1;
+                if (n <= pw * 2) {
+                    int[] xs = new int[n];
+                    int[] ys = new int[n];
+                    for (int i = 0; i < n; i = i + 1) {
+                        xs[i] = px + (int)((long)i * (long)pw / (long)capDenom);
+                        int v = pen.At(i);
+                        int ny = py + ph - (int)((long)(v - lo) * (long)ph / (long)span);
+                        if (ny < py) { ny = py; }
+                        if (ny > py + ph) { ny = py + ph; }
+                        ys[i] = ny;
+                    }
+                    ctx.DrawPolyline(xs, ys, n, lineW, pen.Color());
+                } else {
+                    // 像素列 min/max 峰值保真降采样：每像素列最多 2 点，防止万点级缓冲每帧绘制巨量线段。
+                    int maxCols = pw;
+                    int[] xs = new int[maxCols * 2];
+                    int[] ys = new int[maxCols * 2];
+                    int outN = 0;
+                    int curCol = -1;
+                    int colMinY = py + ph;
+                    int colMaxY = py;
+                    for (int i = 0; i < n; i = i + 1) {
+                        int col = (int)((long)i * (long)(maxCols - 1) / (long)capDenom);
+                        if (col < 0) { col = 0; }
+                        if (col >= maxCols) { col = maxCols - 1; }
+                        int v = pen.At(i);
+                        int ny = py + ph - (int)((long)(v - lo) * (long)ph / (long)span);
+                        if (ny < py) { ny = py; }
+                        if (ny > py + ph) { ny = py + ph; }
+                        if (col != curCol) {
+                            if (curCol >= 0) {
+                                int cxPos = px + curCol;
+                                xs[outN] = cxPos; ys[outN] = colMinY; outN = outN + 1;
+                                if (colMaxY != colMinY && outN < maxCols * 2) {
+                                    xs[outN] = cxPos; ys[outN] = colMaxY; outN = outN + 1;
+                                }
+                            }
+                            curCol = col;
+                            colMinY = ny;
+                            colMaxY = ny;
+                        } else {
+                            if (ny < colMinY) { colMinY = ny; }
+                            if (ny > colMaxY) { colMaxY = ny; }
+                        }
+                    }
+                    if (curCol >= 0 && outN < maxCols * 2) {
+                        int cxPos = px + curCol;
+                        xs[outN] = cxPos; ys[outN] = colMinY; outN = outN + 1;
+                        if (colMaxY != colMinY && outN < maxCols * 2) {
+                            xs[outN] = cxPos; ys[outN] = colMaxY; outN = outN + 1;
+                        }
+                    }
+                    if (outN >= 2) {
+                        ctx.DrawPolyline(xs, ys, outN, lineW, pen.Color());
+                    }
                 }
-                ctx.DrawPolyline(xs, ys, n, 2, pen.Color());
             }
-            lx = lx - 84;
-            if (lx > x + 100) {
-                ctx.FillRect(lx, y + 10, 10, 10, pen.Color());
-                ctx.DrawText(lx + 14, y + 6, 68, 18, pen.Title(), theme.Muted, 10, false, false);
+            lx = lx - legStep;
+            if (lx > minLegX) {
+                ctx.FillRect(lx, y + S(10, s), legBox, legBox, pen.Color());
+                ctx.DrawText(lx + S(14, s), y + S(6, s), S(68, s), S(18, s), pen.Title(), theme.Muted, fsLegend, false, false);
             }
         }
 
         // 悬停十字游标与实时读数
         if (this.hasHover && x + this.hoverX >= px && x + this.hoverX <= px + pw && this.Pens.Count > 0) {
             int cx = x + this.hoverX;
-            ctx.DrawLine(cx, py, cx, py + ph, 1, theme.Accent);
+            ctx.DrawLine(cx, py, cx, py + ph, gridW, theme.Accent);
             TrendPen pen0 = this.Pens[0];
             int idx = (this.hoverX - (px - x)) * (pen0.capacity - 1) / pw;
             if (idx >= 0 && idx < pen0.Count()) {
                 string readout = pen0.Title() + ": " + IoTag.Format(pen0.At(idx), pen0.Point().Scale());
-                ctx.DrawText(px + 6, py + 4, 150, 16, readout, theme.Accent, 10, true, false);
+                ctx.DrawText(px + S(6, s), py + S(4, s), S(150, s), S(16, s), readout, theme.Accent, fsLegend, true, false);
             }
         }
 
-        ctx.BorderRoundRect(px, py, pw, ph, 2, theme.SurfaceBorder);
+        ctx.BorderRoundRect(px, py, pw, ph, S(2, s), theme.SurfaceBorder);
     }
 }

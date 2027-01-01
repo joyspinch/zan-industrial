@@ -20,40 +20,53 @@ public class Bargraph : CustomWidget {
         return this.PreferredHeight * scale / 100;
     }
 
+    private static int S(int dp, int scale) {
+        int v = PixelGrid.Scale(dp, scale);
+        return (dp > 0 && v < 1) ? 1 : v;
+    }
+
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
-        if (w <= 16 || h <= 16) { return; }
-        ctx.FillRoundRect(x, y, w, h, 6, theme.Surface);
-        ctx.BorderRoundRect(x, y, w, h, 6, theme.SurfaceBorder);
+        int s = scale > 0 ? scale : 100;
+        if (w <= S(16, s) || h <= S(16, s)) { return; }
+        int rad = S(6, s);
+        int barRad = S(4, s);
+        ctx.FillRoundRect(x, y, w, h, rad, theme.Surface);
+        ctx.BorderRoundRect(x, y, w, h, rad, theme.SurfaceBorder);
 
         int pct = this.Tag.Percent();
         int col = !this.Tag.IsGood() ? theme.Muted : (this.Tag.Alarm() == 2 ? theme.Danger : (this.Tag.Alarm() == 1 ? theme.Warning : theme.Success));
 
         if (this.Vertical) {
-            int barW = w - 20;
-            int barH = h - 44;
-            if (barW < 8) { barW = 8; }
-            if (barH < 10) { barH = 10; }
-            int bx = x + 10;
-            int by = y + 22;
-            ctx.FillRoundRect(bx, by, barW, barH, 4, theme.TrackBg);
+            int padX = S(10, s);
+            int barW = w - padX * 2;
+            int barH = h - S(44, s);
+            if (barW < S(8, s)) { barW = S(8, s); }
+            if (barH < S(10, s)) { barH = S(10, s); }
+            int bx = x + padX;
+            int by = y + S(22, s);
+            ctx.FillRoundRect(bx, by, barW, barH, barRad, theme.TrackBg);
             int fillH = barH * pct / 100;
             if (fillH > 0) {
-                ctx.FillRoundRect(bx, by + barH - fillH, barW, fillH, 4, col);
+                ctx.FillRoundRect(bx, by + barH - fillH, barW, fillH, barRad, col);
             }
-            ctx.DrawText(x + 4, y + 4, w - 8, 16, this.Title, theme.Muted, 10, false, true);
-            ctx.DrawText(x + 4, y + h - 18, w - 8, 16, this.Tag.Text(), col, 11, true, true);
+            ctx.DrawText(x + S(4, s), y + S(4, s), w - S(8, s), S(16, s), this.Title, theme.Muted, theme.ScaleFontPx(10, s), false, true);
+            ctx.DrawText(x + S(4, s), y + h - S(18, s), w - S(8, s), S(16, s), this.Tag.Text(), col, theme.ScaleFontPx(11, s), true, true);
         } else {
-            ctx.DrawText(x + 10, y + 6, w - 110, 18, this.Title, theme.Muted, 11, false, false);
-            ctx.DrawText(x + w - 100, y + 6, 90, 18, this.Tag.TextWithUnit(), col, 12, true, true);
-            int bx = x + 10;
-            int by = y + 28;
-            int bw = w - 20;
-            int bh = h - 38;
-            if (bh < 8) { bh = 8; }
-            ctx.FillRoundRect(bx, by, bw, bh, 4, theme.TrackBg);
+            int padX = S(10, s);
+            int valW = S(90, s);
+            int lblW = w - S(110, s);
+            if (lblW < S(24, s)) { lblW = S(24, s); }
+            ctx.DrawText(x + padX, y + S(6, s), lblW, S(18, s), this.Title, theme.Muted, theme.ScaleFontPx(11, s), false, false);
+            ctx.DrawText(x + w - valW - padX, y + S(6, s), valW, S(18, s), this.Tag.TextWithUnit(), col, theme.ScaleFontPx(12, s), true, true);
+            int bx = x + padX;
+            int by = y + S(28, s);
+            int bw = w - padX * 2;
+            int bh = h - S(38, s);
+            if (bh < S(8, s)) { bh = S(8, s); }
+            ctx.FillRoundRect(bx, by, bw, bh, barRad, theme.TrackBg);
             int fillW = bw * pct / 100;
             if (fillW > 0) {
-                ctx.FillRoundRect(bx, by, fillW, bh, 4, col);
+                ctx.FillRoundRect(bx, by, fillW, bh, barRad, col);
             }
         }
     }

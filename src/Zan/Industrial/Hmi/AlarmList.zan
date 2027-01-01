@@ -1,4 +1,5 @@
 using Zan.Gui;
+using Zan.Gui.Native;
 
 namespace Zan.Industrial.Hmi;
 
@@ -10,18 +11,34 @@ public class AlarmList : CustomWidget {
     public int SelectedIndex = -1;
     public bool UnackedOnly = false;
     public int PreferredHeight = 220;
+    private int lastScale = 100;
 
     public AlarmList(AlarmBuffer buf) {
         this.Buffer = buf;
         this.WantsWheel = true;
+        this.WantsTouchScroll = true;
+    }
+
+    private int HeaderHeightPx(int scale) {
+        int dp = PlatformHost.IsMobile() ? 36 : 28;
+        return PixelGrid.Scale(dp, scale);
+    }
+
+    private int RowHeightPx(int scale) {
+        int baseDp = this.RowHeight > 0 ? this.RowHeight : 28;
+        if (PlatformHost.IsMobile() && baseDp < 36) { baseDp = 36; }
+        return PixelGrid.Scale(baseDp, scale);
     }
 
     public override int MeasureHeight(int maxWidthPx, int scale) {
-        return this.PreferredHeight * scale / 100;
+        return PixelGrid.Scale(this.PreferredHeight, scale);
     }
 
     public override void OnWheel(int localX, int localY, int widthPx, int heightPx, int deltaX, int deltaY, int modifiers) {
-        int maxS = this.Buffer.Count() * this.RowHeight - (heightPx - 28);
+        int s = this.lastScale > 0 ? this.lastScale : 100;
+        int hdrH = this.HeaderHeightPx(s);
+        int rh = this.RowHeightPx(s);
+        int maxS = this.Buffer.Count() * rh - (heightPx - hdrH);
         if (maxS < 0) { maxS = 0; }
         this.ScrollY = this.ScrollY - deltaY;
         if (this.ScrollY < 0) { this.ScrollY = 0; }
@@ -30,26 +47,39 @@ public class AlarmList : CustomWidget {
 
     public override void OnMouseDown(int localX, int localY, int widthPx, int heightPx, int button, int modifiers) {
         if (button != 0) { return; }
+        int s = this.lastScale > 0 ? this.lastScale : 100;
+        int hdrH = this.HeaderHeightPx(s);
+        int rh = this.RowHeightPx(s);
+        int ackAllW = PixelGrid.Scale(PlatformHost.IsMobile() ? 86 : 72, s);
+        int filterW = PixelGrid.Scale(PlatformHost.IsMobile() ? 180 : 154, s);
         // 表头右侧：全部确认 / 仅看未确认
-        if (localY < 28) {
-            if (localX >= widthPx - 72) {
+        if (localY < hdrH) {
+            if (localX >= widthPx - ackAllW) {
                 this.Buffer.AckAll();
                 return;
             }
-            if (localX >= widthPx - 154) {
+            if (localX >= widthPx - filterW) {
                 this.UnackedOnly = !this.UnackedOnly;
                 this.ScrollY = 0;
                 return;
             }
             return;
         }
-        int idx = (localY - 28 + this.ScrollY) / this.RowHeight;
+        int idx = (localY - hdrH + this.ScrollY) / rh;
         int cnt = this.Buffer.Count();
+        if (idx < 0 || idx >= cnt) { return; }
+        if (!this.UnackedOnly) {
+            int rev = cnt - 1 - idx;
+            AlarmItem a = this.Buffer.At(rev);
+            this.SelectedIndex = rev;
+            a.Ack();
+            return;
+        }
         int shown = 0;
         for (int i = 0; i < cnt; i = i + 1) {
             int rev = cnt - 1 - i;
             AlarmItem a = this.Buffer.At(rev);
-            if (this.UnackedOnly && a.IsAcked()) { continue; }
+            if (a.IsAcked()) { continue; }
             if (shown == idx) {
                 this.SelectedIndex = rev;
                 a.Ack();
@@ -61,41 +91,71 @@ public class AlarmList : CustomWidget {
 
     public override void Paint(PaintContext ctx, Theme theme, int x, int y, int w, int h, int scale) {
         if (w <= 20 || h <= 20) { return; }
-        ctx.FillRoundRect(x, y, w, h, 8, theme.Surface);
-        ctx.BorderRoundRect(x, y, w, h, 8, theme.SurfaceBorder);
+        int s = scale > 0 ? scale : 100;
+        this.lastScale = s;
+        int rad = PixelGrid.Scale(8, s);
+        ctx.FillRoundRect(x, y, w, h, rad, theme.Surface);
+        ctx.BorderRoundRect(x, y, w, h, rad, theme.SurfaceBorder);
 
-        int hdrH = 28;
+        int hdrH = this.HeaderHeightPx(s);
+        int fsHdr = theme.ScaleFontPx(11, s);
+        int fsBtn = theme.ScaleFontPx(10, s);
+        int padX = PixelGrid.Scale(10, s);
+        int col1W = PixelGrid.Scale(80, s);
+        int col2X = PixelGrid.Scale(92, s);
+        int col2W = PixelGrid.Scale(60, s);
+        int col3X = PixelGrid.Scale(156, s);
+        int col3W = PixelGrid.Scale(90, s);
+        int col4X = PixelGrid.Scale(250, s);
+        int ackAllW = PixelGrid.Scale(PlatformHost.IsMobile() ? 86 : 72, s);
+        int filterW = PixelGrid.Scale(PlatformHost.IsMobile() ? 180 : 154, s);
+        int btnGap = PixelGrid.Scale(4, s);
+
         ctx.FillRect(x + 1, y + 1, w - 2, hdrH - 1, theme.Bg);
-        ctx.DrawText(x + 10, y + 6, 80, 18, "时间", theme.Muted, 11, true, false);
-        ctx.DrawText(x + 92, y + 6, 60, 18, "级别", theme.Muted, 11, true, false);
-        ctx.DrawText(x + 156, y + 6, 90, 18, "位号", theme.Muted, 11, true, false);
-        ctx.DrawText(x + 250, y + 6, w - 410, 18, "描述", theme.Muted, 11, true, false);
-        if (w > 340) {
-            ctx.DrawText(x + w - 154, y + 6, 78, 18, this.UnackedOnly ? "[仅未确认]" : "[全部报警]", theme.Accent, 10, false, true);
-            ctx.DrawText(x + w - 72, y + 6, 66, 18, "全部确认", theme.Warning, 10, true, true);
+        ctx.DrawText(x + padX, y, col1W, hdrH, "时间", theme.Muted, fsHdr, true, false);
+        ctx.DrawText(x + col2X, y, col2W, hdrH, "级别", theme.Muted, fsHdr, true, false);
+        ctx.DrawText(x + col3X, y, col3W, hdrH, "位号", theme.Muted, fsHdr, true, false);
+        int descHdrW = w - col4X - filterW - btnGap;
+        if (descHdrW > PixelGrid.Scale(24, s)) {
+            ctx.DrawText(x + col4X, y, descHdrW, hdrH, "描述", theme.Muted, fsHdr, true, false);
+        }
+        if (w > PixelGrid.Scale(340, s)) {
+            ctx.DrawText(x + w - filterW, y, filterW - ackAllW - btnGap, hdrH, this.UnackedOnly ? "[仅未确认]" : "[全部报警]", theme.Accent, fsBtn, false, true);
+            ctx.DrawText(x + w - ackAllW, y, ackAllW - btnGap, hdrH, "全部确认", theme.Warning, fsBtn, true, true);
         }
         ctx.DrawLine(x, y + hdrH, x + w, y + hdrH, 1, theme.SurfaceBorder);
 
         int cnt = this.Buffer.Count();
+        int rh = this.RowHeightPx(s);
         ctx.SetClip(x + 1, y + hdrH, w - 2, h - hdrH - 1);
+        int startI = 0;
         int shown = 0;
-        for (int i = 0; i < cnt; i = i + 1) {
+        if (!this.UnackedOnly) {
+            startI = this.ScrollY / rh;
+            if (startI < 0) { startI = 0; }
+            shown = startI;
+        }
+        int descW = w - col4X - padX;
+        for (int i = startI; i < cnt; i = i + 1) {
             int rev = cnt - 1 - i;
             AlarmItem a = this.Buffer.At(rev);
             if (this.UnackedOnly && a.IsAcked()) { continue; }
-            int ry = y + hdrH + shown * this.RowHeight - this.ScrollY;
+            int ry = y + hdrH + shown * rh - this.ScrollY;
             shown = shown + 1;
-            if (ry + this.RowHeight < y + hdrH || ry > y + h) { continue; }
+            if (ry + rh < y + hdrH) { continue; }
+            if (ry > y + h) { break; }
             int lvCol = AlarmItem.ColorOf(theme, a.Priority());
             if (!a.IsAcked()) {
-                ctx.FillRect(x + 1, ry, w - 2, this.RowHeight, theme.RowSelected);
+                ctx.FillRect(x + 1, ry, w - 2, rh, theme.RowSelected);
             }
-            ctx.DrawText(x + 10, ry + 6, 80, 16, a.Stamp(), theme.Muted, 11, false, false);
-            ctx.DrawText(x + 92, ry + 6, 60, 16, AlarmItem.LevelOf(a.Priority()), lvCol, 11, true, false);
-            ctx.DrawText(x + 156, ry + 6, 90, 16, a.Point(), theme.Text, 11, false, false);
+            ctx.DrawText(x + padX, ry, col1W, rh, a.Stamp(), theme.Muted, fsHdr, false, false);
+            ctx.DrawText(x + col2X, ry, col2W, rh, AlarmItem.LevelOf(a.Priority()), lvCol, fsHdr, true, false);
+            ctx.DrawText(x + col3X, ry, col3W, rh, a.Point(), theme.Text, fsHdr, false, false);
             string desc = a.Message() + (a.IsAcked() ? " [已确认]" : "");
-            ctx.DrawText(x + 250, ry + 6, w - 260, 16, desc, theme.Text, 11, false, false);
-            ctx.DrawLine(x, ry + this.RowHeight, x + w, ry + this.RowHeight, 1, theme.SurfaceBorder);
+            if (descW > 0) {
+                ctx.DrawText(x + col4X, ry, descW, rh, desc, theme.Text, fsHdr, false, false);
+            }
+            ctx.DrawLine(x, ry + rh, x + w, ry + rh, 1, theme.SurfaceBorder);
         }
         ctx.ResetClip();
     }
